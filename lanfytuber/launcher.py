@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import sys
 import traceback
 from pathlib import Path
@@ -42,11 +41,14 @@ def run() -> int:
         details = traceback.format_exc()
         _write_crash_log(details)
 
+        lines = [line.strip() for line in details.splitlines() if line.strip()]
+        last_line = lines[-1] if lines else "Error desconocido"
+
         short_message = (
             "Lanfytuber no pudo iniciar.\n\n"
-            "Se guardo el error completo en:\n"
-            f"{CRASH_LOG}\n\n"
-            "Abre ese archivo para ver el detalle."
+            f"{last_line}\n\n"
+            "Error completo guardado en:\n"
+            f"{CRASH_LOG}"
         )
 
         _show_windows_error(short_message)
