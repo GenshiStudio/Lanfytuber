@@ -17,6 +17,12 @@ def main() -> int:
 
     window = MainWindow()
     window.show()
-    apply_native_dark_titlebar(window)
+
+    # Native title-bar styling is cosmetic only. It must never prevent
+    # Lanfytuber from starting if Windows rejects a DWM attribute.
+    try:
+        apply_native_dark_titlebar(window)
+    except Exception:
+        pass
 
     return app.exec()
