@@ -2,31 +2,25 @@ from __future__ import annotations
 
 import sys
 
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication
 
 from .ui.main_window import MainWindow
 from .ui.theme import APP_STYLESHEET
 
 
-def _try_apply_native_dark_titlebar(window: MainWindow) -> None:
-    """Apply Windows title-bar styling without making it a startup dependency."""
-    try:
-        from .ui.native_titlebar import apply_native_dark_titlebar
-
-        apply_native_dark_titlebar(window)
-    except Exception:
-        # Cosmetic feature only. Never block application startup.
-        pass
-
-
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("Lanfytuber")
     app.setOrganizationName("GenshiStudio")
+    app.setApplicationVersion("0.1.0-dev")
+
+    # Same proven Qt setup used by Dotorcito on Windows.
+    app.setStyle("Fusion")
+    app.setFont(QFont("Segoe UI", 9))
     app.setStyleSheet(APP_STYLESHEET)
 
     window = MainWindow()
     window.show()
-    _try_apply_native_dark_titlebar(window)
 
     return app.exec()
