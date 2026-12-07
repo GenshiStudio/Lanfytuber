@@ -57,7 +57,7 @@ pip install -r requirements.txt
 python -m lanfytuber
 ```
 
-En Windows, después de crear el entorno e instalar las dependencias, también puedes iniciar Lanfytuber con doble clic en `Lanfytuber.bat` desde la raíz del repositorio.
+En Windows puedes iniciar Lanfytuber con doble clic en `Lanfytuber.bat` desde la raíz del repositorio. En el primer arranque, el launcher crea `.venv` e instala automáticamente las dependencias que falten; los siguientes arranques son directos.
 
 La versión actual contiene el **cascarón de interfaz**. La navegación y los controles visuales ya están definidos; la captura de audio, el renderer y el modo Stream todavía no están conectados.
 
