@@ -39,6 +39,27 @@ No hace falta pedir permiso para experimentar con el código.
 
 Consulta [CONTRIBUTING.md](CONTRIBUTING.md) para una guía breve antes de enviar cambios.
 
+
+## Ejecutar la versión de desarrollo
+
+Requiere Python 3.10 o superior.
+
+```bash
+git clone https://github.com/GenshiStudio/Lanfytuber.git
+cd Lanfytuber
+python -m venv .venv
+```
+
+Activa el entorno virtual, instala dependencias y ejecuta:
+
+```bash
+pip install -r requirements.txt
+python -m lanfytuber
+```
+
+La versión actual contiene el **cascarón de interfaz**. La navegación y los controles visuales ya están definidos; la captura de audio, el renderer y el modo Stream todavía no están conectados.
+
+
 ## Estado
 
 El proyecto se encuentra en desarrollo inicial. La primera meta es construir un núcleo mínimo y extremadamente ligero antes de añadir funciones más complejas.
