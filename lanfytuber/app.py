@@ -5,6 +5,7 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from .ui.main_window import MainWindow
+from .ui.native_titlebar import apply_native_dark_titlebar
 from .ui.theme import APP_STYLESHEET
 
 
@@ -16,5 +17,6 @@ def main() -> int:
 
     window = MainWindow()
     window.show()
+    apply_native_dark_titlebar(window)
 
     return app.exec()
