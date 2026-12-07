@@ -59,7 +59,7 @@ python -m lanfytuber
 
 En Windows puedes iniciar Lanfytuber con doble clic en `Lanfytuber.bat` desde la raíz del repositorio. En el primer arranque, el launcher crea `.venv` e instala automáticamente las dependencias que falten; los siguientes arranques son directos.
 
-La versión actual contiene el **cascarón de interfaz**. La navegación y los controles visuales ya están definidos; la captura de audio, el renderer y el modo Stream todavía no están conectados.
+La versión actual ya incluye el **Character Loader V0.1**: carga PNG/WebP mediante selector o drag & drop, preview con transparencia y escalado proporcional, prueba manual Idle/Talking y proyectos JSON portables. La captura de audio y el modo Stream todavía no están conectados.
 
 
 ## Estado

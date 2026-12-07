@@ -1,32 +1,33 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMainWindow,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QSlider,
-    QSpinBox,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from ..core.character_project import CharacterProject, CharacterProjectError
+from .widgets.character_preview import CharacterPreview
+from .widgets.image_slot import ImageSlot
+
 
 class MainWindow(QMainWindow):
-    """First UI shell for Lanfytuber.
-
-    This intentionally contains no audio capture, rendering backend or stream
-    runtime yet. The goal is to lock down navigation, proportions and the
-    minimum set of controls before wiring behavior into the application.
-    """
+    """Main configuration window for Lanfytuber."""
 
     NAV_ITEMS = (
         ("Personaje", "Personaje"),
@@ -36,8 +37,20 @@ class MainWindow(QMainWindow):
         ("Avanzado", "Avanzado"),
     )
 
+    STATE_LABELS = {
+        "idle": "Idle",
+        "talking": "Talking",
+        "blink": "Blink",
+        "talking_blink": "Talking + Blink",
+    }
+
     def __init__(self) -> None:
         super().__init__()
+
+        self.character = CharacterProject()
+        self.current_character_state = "idle"
+        self.current_project_path = ""
+        self.image_slots: dict[str, ImageSlot] = {}
 
         self.setWindowTitle("Lanfytuber")
         self.resize(1040, 650)
@@ -64,6 +77,7 @@ class MainWindow(QMainWindow):
 
         self.setCentralWidget(root)
         self._select_page(0)
+        self._update_character_controls()
 
     def _build_sidebar(self) -> QFrame:
         frame = QFrame()
@@ -92,7 +106,7 @@ class MainWindow(QMainWindow):
 
         layout.addStretch(1)
 
-        version = QLabel("v0.1 · UI shell")
+        version = QLabel("v0.1 · character loader")
         version.setObjectName("muted")
         layout.addWidget(version)
 
@@ -131,29 +145,27 @@ class MainWindow(QMainWindow):
         title_row.addWidget(title)
         title_row.addStretch(1)
 
-        state = QLabel("Idle")
-        state.setObjectName("muted")
-        title_row.addWidget(state)
+        self.preview_state_label = QLabel("Idle")
+        self.preview_state_label.setObjectName("muted")
+        title_row.addWidget(self.preview_state_label)
         layout.addLayout(title_row)
 
         canvas = QFrame()
+        canvas.setObjectName("previewCanvas")
         canvas.setFrameShape(QFrame.Shape.StyledPanel)
-        canvas.setStyleSheet(
-            "QFrame { background: #111316; border: 1px solid #30343a; }"
-        )
 
         canvas_layout = QVBoxLayout(canvas)
-        placeholder = QLabel(
-            "Vista previa del personaje\n\n"
-            "El motor de render se conectará en la siguiente etapa."
-        )
-        placeholder.setObjectName("previewPlaceholder")
-        placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        canvas_layout.addWidget(placeholder)
+        canvas_layout.setContentsMargins(12, 12, 12, 12)
+
+        self.character_preview = CharacterPreview()
+        canvas_layout.addWidget(self.character_preview)
 
         layout.addWidget(canvas, 1)
 
-        hint = QLabel("El preview permanecerá visible mientras cambias de sección.")
+        hint = QLabel(
+            "PNG y WebP conservan transparencia. El preview mantiene proporción "
+            "al redimensionar la ventana."
+        )
         hint.setObjectName("muted")
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -172,23 +184,25 @@ class MainWindow(QMainWindow):
         audio_label = QLabel("Audio")
         layout.addWidget(audio_label)
 
-        meter = QProgressBar()
-        meter.setRange(0, 100)
-        meter.setValue(0)
-        meter.setTextVisible(False)
-        meter.setFixedWidth(190)
-        layout.addWidget(meter)
+        self.footer_audio_meter = QProgressBar()
+        self.footer_audio_meter.setRange(0, 100)
+        self.footer_audio_meter.setValue(0)
+        self.footer_audio_meter.setTextVisible(False)
+        self.footer_audio_meter.setFixedWidth(190)
+        layout.addWidget(self.footer_audio_meter)
 
         layout.addStretch(1)
 
-        status = QLabel("●  Listo · sin backend")
-        status.setObjectName("muted")
-        layout.addWidget(status)
+        self.status_label = QLabel("●  Configurando personaje")
+        self.status_label.setObjectName("muted")
+        layout.addWidget(self.status_label)
 
-        start_button = QPushButton("Iniciar")
-        start_button.setEnabled(False)
-        start_button.setToolTip("Se habilitará al conectar el runtime de streaming.")
-        layout.addWidget(start_button)
+        self.start_button = QPushButton("Iniciar")
+        self.start_button.setEnabled(False)
+        self.start_button.setToolTip(
+            "Se habilitará al conectar el runtime de streaming."
+        )
+        layout.addWidget(self.start_button)
 
         return frame
 
@@ -218,30 +232,6 @@ class MainWindow(QMainWindow):
         line.setObjectName("separator")
         return line
 
-    def _file_slot(self, label: str, optional: bool = False) -> QVBoxLayout:
-        block = QVBoxLayout()
-        block.setSpacing(5)
-
-        text = label + (" · opcional" if optional else "")
-        caption = QLabel(text)
-        block.addWidget(caption)
-
-        row = QHBoxLayout()
-        row.setSpacing(6)
-
-        path = QLineEdit()
-        path.setReadOnly(True)
-        path.setPlaceholderText("Sin imagen")
-        row.addWidget(path, 1)
-
-        choose = QPushButton("Elegir")
-        choose.setEnabled(False)
-        choose.setToolTip("Se conectará al cargador de personaje en la siguiente etapa.")
-        row.addWidget(choose)
-
-        block.addLayout(row)
-        return block
-
     def _slider_block(
         self,
         label: str,
@@ -264,7 +254,9 @@ class MainWindow(QMainWindow):
         slider = QSlider(Qt.Orientation.Horizontal)
         slider.setRange(minimum, maximum)
         slider.setValue(value)
-        slider.valueChanged.connect(lambda current, target=value_label: target.setText(str(current)))
+        slider.valueChanged.connect(
+            lambda current, target=value_label: target.setText(str(current))
+        )
         block.addWidget(slider)
 
         return block
@@ -273,30 +265,69 @@ class MainWindow(QMainWindow):
         page = QWidget()
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
+        layout.setSpacing(9)
 
         layout.addLayout(
             self._section_header(
                 "Personaje",
-                "Imágenes base del PNGTuber. El rig por piezas vendrá después.",
+                "Carga las imágenes base. También puedes arrastrarlas sobre cada slot.",
             )
         )
         layout.addWidget(self._separator())
 
-        layout.addLayout(self._file_slot("Idle"))
-        layout.addLayout(self._file_slot("Talking"))
-        layout.addLayout(self._file_slot("Blink", optional=True))
-        layout.addLayout(self._file_slot("Talking + Blink", optional=True))
+        slot_specs = (
+            ("idle", "Idle", False),
+            ("talking", "Talking", False),
+            ("blink", "Blink", True),
+            ("talking_blink", "Talking + Blink", True),
+        )
+
+        for state, label, optional in slot_specs:
+            slot = ImageSlot(label, optional=optional)
+            slot.pathSelected.connect(
+                lambda path, current_state=state: self._set_character_image(
+                    current_state, path
+                )
+            )
+            self.image_slots[state] = slot
+            layout.addWidget(slot)
+
+        layout.addWidget(self._separator())
+
+        test_title = QLabel("Probar estado")
+        layout.addWidget(test_title)
+
+        test_row = QHBoxLayout()
+        self.test_state_group = QButtonGroup(self)
+        self.test_state_group.setExclusive(True)
+
+        self.test_idle_button = QPushButton("Idle")
+        self.test_idle_button.setCheckable(True)
+        self.test_idle_button.setProperty("stateButton", True)
+        self.test_idle_button.setChecked(True)
+
+        self.test_talking_button = QPushButton("Talking")
+        self.test_talking_button.setCheckable(True)
+        self.test_talking_button.setProperty("stateButton", True)
+
+        self.test_state_group.addButton(self.test_idle_button, 0)
+        self.test_state_group.addButton(self.test_talking_button, 1)
+        self.test_state_group.idClicked.connect(self._test_character_state)
+
+        test_row.addWidget(self.test_idle_button)
+        test_row.addWidget(self.test_talking_button)
+        layout.addLayout(test_row)
 
         layout.addWidget(self._separator())
 
         project_row = QHBoxLayout()
-        load_project = QPushButton("Cargar proyecto")
-        save_project = QPushButton("Guardar")
-        load_project.setEnabled(False)
-        save_project.setEnabled(False)
-        project_row.addWidget(load_project)
-        project_row.addWidget(save_project)
+        self.load_project_button = QPushButton("Cargar proyecto")
+        self.save_project_button = QPushButton("Guardar")
+        self.load_project_button.clicked.connect(self._load_character_project)
+        self.save_project_button.clicked.connect(self._save_character_project)
+
+        project_row.addWidget(self.load_project_button)
+        project_row.addWidget(self.save_project_button)
         layout.addLayout(project_row)
 
         layout.addStretch(1)
@@ -453,3 +484,141 @@ class MainWindow(QMainWindow):
 
         layout.addStretch(1)
         return page
+
+    def _set_character_image(self, state: str, path: str) -> None:
+        try:
+            self.character.set_image(state, path)
+        except CharacterProjectError as exc:
+            QMessageBox.warning(self, "Imagen no válida", str(exc))
+            return
+
+        self.image_slots[state].set_path(self.character.images[state])
+
+        if (
+            state == self.current_character_state
+            or not self.character.has_image(self.current_character_state)
+        ):
+            self._show_character_state(state)
+
+        self._update_character_controls()
+
+    def _test_character_state(self, button_id: int) -> None:
+        state = "idle" if button_id == 0 else "talking"
+        self._show_character_state(state)
+
+    def _show_character_state(self, state: str) -> None:
+        path = self.character.images.get(state, "")
+        if not path or not Path(path).is_file():
+            return
+
+        if not self.character_preview.set_image(path):
+            QMessageBox.warning(
+                self,
+                "No se pudo mostrar la imagen",
+                f"Qt no pudo cargar:\n{path}",
+            )
+            return
+
+        self.current_character_state = state
+        self.preview_state_label.setText(self.STATE_LABELS.get(state, state))
+
+        self.test_idle_button.setChecked(state == "idle")
+        self.test_talking_button.setChecked(state == "talking")
+
+    def _save_character_project(self) -> None:
+        if not self.character.has_any_image():
+            return
+
+        suggested = self.current_project_path or str(
+            Path.cwd() / "lanfytuber_character.json"
+        )
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Guardar proyecto de personaje",
+            suggested,
+            "Proyecto Lanfytuber (*.json)",
+        )
+        if not path:
+            return
+
+        try:
+            saved = self.character.save(path)
+        except (CharacterProjectError, OSError) as exc:
+            QMessageBox.critical(
+                self,
+                "No se pudo guardar",
+                str(exc),
+            )
+            return
+
+        self.current_project_path = str(saved)
+        self.status_label.setText(f"●  Guardado · {saved.name}")
+
+    def _load_character_project(self) -> None:
+        start_dir = (
+            str(Path(self.current_project_path).parent)
+            if self.current_project_path
+            else str(Path.cwd())
+        )
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Cargar proyecto de personaje",
+            start_dir,
+            "Proyecto Lanfytuber (*.json)",
+        )
+        if not path:
+            return
+
+        try:
+            project = CharacterProject.load(path)
+        except CharacterProjectError as exc:
+            QMessageBox.critical(
+                self,
+                "Proyecto no válido",
+                str(exc),
+            )
+            return
+
+        self.character = project
+        self.current_project_path = str(Path(path).resolve())
+
+        for state, slot in self.image_slots.items():
+            slot.set_path(self.character.images.get(state, ""))
+
+        preferred_state = next(
+            (
+                state
+                for state in ("idle", "talking", "blink", "talking_blink")
+                if self.character.has_image(state)
+            ),
+            "",
+        )
+
+        if preferred_state:
+            self._show_character_state(preferred_state)
+        else:
+            self.character_preview.clear()
+            self.preview_state_label.setText("Sin imagen")
+
+        self._update_character_controls()
+
+        missing = self.character.missing_files()
+        if missing:
+            QMessageBox.warning(
+                self,
+                "Faltan imágenes",
+                "El proyecto cargó, pero no se encontraron estas imágenes:\n\n"
+                + "\n".join(missing),
+            )
+
+    def _update_character_controls(self) -> None:
+        self.save_project_button.setEnabled(self.character.has_any_image())
+        self.test_idle_button.setEnabled(self.character.has_image("idle"))
+        self.test_talking_button.setEnabled(self.character.has_image("talking"))
+
+        if self.character.is_ready():
+            self.status_label.setText("●  Personaje listo")
+        elif self.character.has_any_image():
+            self.status_label.setText("●  Falta Idle o Talking")
+        else:
+            self.status_label.setText("●  Configurando personaje")

@@ -18,6 +18,22 @@ QFrame#footer {
     border: 1px solid #2e3238;
 }
 
+QFrame#previewCanvas {
+    background: #111316;
+    border: 1px solid #30343a;
+}
+
+QFrame#imageSlot {
+    background: #1b1e22;
+    border: 1px solid #2f343b;
+    border-radius: 5px;
+}
+
+QFrame#imageSlot[dragActive="true"] {
+    background: #242a30;
+    border: 1px solid #6d7680;
+}
+
 QLabel#brand {
     font-size: 17px;
     font-weight: 700;
@@ -78,9 +94,14 @@ QPushButton[navButton="true"]:checked {
     font-weight: 600;
 }
 
+QPushButton[stateButton="true"]:checked {
+    background: #3a4149;
+    border-color: #69727c;
+    font-weight: 600;
+}
+
 QLineEdit,
-QComboBox,
-QSpinBox {
+QComboBox {
     min-height: 28px;
     background: #181a1e;
     border: 1px solid #353a42;
