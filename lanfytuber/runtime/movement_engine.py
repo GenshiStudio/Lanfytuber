@@ -106,6 +106,33 @@ class MovementEngine(QObject):
 
         self._tick()
 
+    def preview(self, level: str) -> None:
+        """Show an immediately visible sample of one movement profile."""
+        if not self.master_enabled or level not in self.LEVELS:
+            return
+
+        profile = self.profiles[level]
+        if not profile.enabled or profile.intensity <= 0:
+            self.reset()
+            return
+
+        duration = self._duration_seconds(profile.smoothing)
+
+        # Start part-way through the impulse so slider edits are immediately
+        # visible instead of repeatedly sampling the neutral t=0 frame.
+        self._impulses = {
+            level: _Impulse(
+                level=level,
+                started_at=monotonic() - (duration * 0.22),
+                direction=1,
+            )
+        }
+
+        if not self._timer.isActive():
+            self._timer.start()
+
+        self._tick()
+
     def reset(self) -> None:
         self._timer.stop()
         self._impulses.clear()
@@ -156,24 +183,29 @@ class MovementEngine(QObject):
             squash_wave = max(0.0, sin(progress * pi)) * decay
             tilt_wave = sin(progress * pi * 1.45) * decay
 
-            strength = max(0.0, min(profile.intensity, 100)) / 100.0
+            # Perceptual curves keep the lower half of each slider useful.
+            # Zero is still truly zero, while small non-zero values no longer
+            # disappear visually.
+            strength = self._curve(profile.intensity, 100, 0.68)
+            bounce_amount = self._curve(profile.bounce, 100, 0.78)
+            squash_amount = self._curve(profile.squash, 100, 0.78)
+            tilt_amount = self._curve(profile.tilt, 10, 0.82)
 
             bounce = (
-                max(0.0, min(profile.bounce, 100))
-                / 100.0
-                * 0.038
+                bounce_amount
+                * 0.145
                 * strength
                 * bounce_wave
             )
             squash = (
-                max(0.0, min(profile.squash, 100))
-                / 100.0
-                * 0.055
+                squash_amount
+                * 0.165
                 * strength
                 * squash_wave
             )
             tilt = (
-                max(0.0, min(profile.tilt, 10))
+                tilt_amount
+                * 11.0
                 * strength
                 * tilt_wave
                 * impulse.direction
@@ -203,10 +235,10 @@ class MovementEngine(QObject):
             )
             return
 
-        scale_x = max(0.93, min(scale_x, 1.07))
-        scale_y = max(0.92, min(scale_y, 1.06))
-        rotation = max(-6.0, min(rotation, 6.0))
-        offset_y = max(-0.06, min(offset_y, 0.04))
+        scale_x = max(0.88, min(scale_x, 1.16))
+        scale_y = max(0.82, min(scale_y, 1.12))
+        rotation = max(-12.0, min(rotation, 12.0))
+        offset_y = max(-0.13, min(offset_y, 0.09))
 
         anchor = "base"
         if strongest_level:
@@ -221,6 +253,13 @@ class MovementEngine(QObject):
             offset_y,
             anchor,
         )
+
+    @staticmethod
+    def _curve(value: int, maximum: int, exponent: float) -> float:
+        clamped = max(0.0, min(float(value), float(maximum)))
+        if clamped <= 0.0:
+            return 0.0
+        return (clamped / float(maximum)) ** exponent
 
     @staticmethod
     def _duration_seconds(smoothing: int) -> float:
