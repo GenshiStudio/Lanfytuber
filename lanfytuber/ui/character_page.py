@@ -161,6 +161,9 @@ class CharacterPage(QWidget):
         self.outliner.clipCyclesEdited.connect(
             self._clip_cycles_changed
         )
+        self.outliner.duplicateClipRequested.connect(
+            self._duplicate_clip
+        )
         self.outliner.deleteRequested.connect(
             self._delete_selected
         )
@@ -214,6 +217,16 @@ class CharacterPage(QWidget):
                 "Algunas imágenes no se agregaron",
                 "\n".join(failures),
             )
+
+    def _duplicate_clip(self, clip_id: str) -> None:
+        self._stop_mode_playback()
+        self.clip_player.stop(emit_signal=False)
+
+        duplicate = self.project.duplicate_clip(clip_id)
+        self._refresh(ClipOutliner.TYPE_CLIP, duplicate.id)
+        self.statusChanged.emit(
+            f"●  Duplicado · {duplicate.name}"
+        )
 
     def _delete_selected(self) -> None:
         item_type, item_id = self.outliner.selected_identity()
