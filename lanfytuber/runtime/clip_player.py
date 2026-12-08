@@ -9,6 +9,7 @@ class ClipPlayer(QObject):
     """Timer-driven clip player that only wakes up on frame changes."""
 
     frameChanged = Signal(str, str, int, int, int)
+    clipStarted = Signal(str, str)
     clipFinished = Signal(str)
     playbackStopped = Signal()
 
@@ -66,6 +67,10 @@ class ClipPlayer(QObject):
         )
         self._loops_completed = 0
 
+        self.clipStarted.emit(
+            self._clip_id,
+            self._clip_name,
+        )
         self._emit_current_frame()
 
     def stop(self, *, emit_signal: bool = True) -> None:
