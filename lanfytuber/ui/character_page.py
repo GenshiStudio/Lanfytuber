@@ -98,11 +98,12 @@ class CharacterPage(QWidget):
         layout.addLayout(toolbar)
 
         self.properties_stack = QStackedWidget()
-        self.properties_stack.setFixedHeight(58)
+        self.properties_stack.setFixedHeight(30)
         self.properties_stack.addWidget(self._empty_properties())
         self.properties_stack.addWidget(self._clip_properties())
         self.properties_stack.addWidget(self._frame_properties())
         layout.addWidget(self.properties_stack)
+        self.properties_stack.setVisible(False)
 
         self.outliner = ClipOutliner()
         self.outliner.identitySelectionChanged.connect(self._selection_changed)
@@ -219,7 +220,11 @@ class CharacterPage(QWidget):
         self._refresh()
 
     def _selection_changed(self, item_type: str, item_id: str) -> None:
+        self.add_images_button.setEnabled(bool(self.outliner.selected_clip_id()))
+        self.delete_button.setEnabled(bool(item_id))
+
         if item_type == ClipOutliner.TYPE_CLIP:
+            self.properties_stack.setVisible(True)
             clip = self.project.clip(item_id)
 
             self.clip_name_edit.blockSignals(True)
@@ -244,6 +249,7 @@ class CharacterPage(QWidget):
             return
 
         if item_type == ClipOutliner.TYPE_FRAME:
+            self.properties_stack.setVisible(True)
             clip, frame = self.project.frame(item_id)
 
             self.frame_duration_spin.blockSignals(True)
@@ -259,6 +265,7 @@ class CharacterPage(QWidget):
             return
 
         self.properties_stack.setCurrentIndex(0)
+        self.properties_stack.setVisible(False)
 
     def _rename_selected_clip(self) -> None:
         item_type, item_id = self.outliner.selected_identity()
@@ -371,6 +378,8 @@ class CharacterPage(QWidget):
 
         if not selected_id:
             self.properties_stack.setCurrentIndex(0)
+            self.properties_stack.setVisible(False)
+            self.delete_button.setEnabled(False)
 
     @staticmethod
     def _mode_label(mode: str) -> str:
