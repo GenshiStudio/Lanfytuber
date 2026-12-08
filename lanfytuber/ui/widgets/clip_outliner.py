@@ -845,7 +845,7 @@ class ClipOutliner(QTreeWidget):
             self.blockSignals(False)
 
         self._remember_expanded_state()
-        self._emit_selection()
+        self.viewport().update()
         self.expansionStateChanged.emit(
             self.all_clips_expanded()
         )
