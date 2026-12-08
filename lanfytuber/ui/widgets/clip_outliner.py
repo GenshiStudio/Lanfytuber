@@ -20,11 +20,60 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QMenu,
     QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTreeWidget,
     QTreeWidgetItem,
 )
 
 from ...core.character_project import CharacterProject
+
+
+class _ModeSelectionDelegate(QStyledItemDelegate):
+    """Paint selection without mutating tree items or using the OS accent."""
+
+    COLORS = {
+        "idle": QColor("#a83a45"),
+        "talk": QColor("#318a52"),
+        "none": QColor("#46505b"),
+    }
+
+    def __init__(self, mode_role: int, parent=None) -> None:
+        super().__init__(parent)
+        self._mode_role = mode_role
+
+    def paint(self, painter, option, index) -> None:
+        if not (option.state & QStyle.StateFlag.State_Selected):
+            super().paint(painter, option, index)
+            return
+
+        mode_index = index.siblingAtColumn(0)
+        mode = str(mode_index.data(self._mode_role) or "none")
+        color = self.COLORS.get(mode, self.COLORS["none"])
+
+        painter.save()
+        painter.fillRect(option.rect, color)
+        painter.restore()
+
+        clean = QStyleOptionViewItem(option)
+        self.initStyleOption(clean, index)
+        clean.state &= ~QStyle.StateFlag.State_Selected
+        clean.backgroundBrush = QBrush(Qt.BrushStyle.NoBrush)
+        clean.palette.setColor(
+            QPalette.ColorRole.Text,
+            QColor("#ffffff"),
+        )
+
+        style = clean.widget.style() if clean.widget is not None else None
+        if style is not None:
+            style.drawControl(
+                QStyle.ControlElement.CE_ItemViewItem,
+                clean,
+                painter,
+                clean.widget,
+            )
+        else:
+            super().paint(painter, clean, index)
 
 
 class ClipOutliner(QTreeWidget):
@@ -95,6 +144,9 @@ class ClipOutliner(QTreeWidget):
         self._drop_highlight_kind = ""
         self._drop_highlight_color = QColor("#79b8ff")
         self._expanded_state: dict[str, bool] = {}
+        self.setItemDelegate(
+            _ModeSelectionDelegate(self.ROLE_MODE, self)
+        )
 
         # The OS/native selection is transparent. Lanfytuber changes the
         # actual row background instead, so there is only one highlight layer.
@@ -454,54 +506,8 @@ class ClipOutliner(QTreeWidget):
                     self.blockSignals(False)
 
     def _emit_selection(self) -> None:
-        self._refresh_selection_backgrounds()
         item_type, item_id = self.selected_identity()
         self.identitySelectionChanged.emit(item_type, item_id)
-
-    def _refresh_selection_backgrounds(self) -> None:
-        current = self.currentItem()
-
-        for top_index in range(self.topLevelItemCount()):
-            clip_item = self.topLevelItem(top_index)
-            self._apply_item_background(
-                clip_item,
-                selected=clip_item is current,
-            )
-
-            for child_index in range(clip_item.childCount()):
-                frame_item = clip_item.child(child_index)
-                self._apply_item_background(
-                    frame_item,
-                    selected=frame_item is current,
-                )
-
-        self.viewport().update()
-
-    def _apply_item_background(
-        self,
-        item: QTreeWidgetItem,
-        *,
-        selected: bool,
-    ) -> None:
-        mode = str(item.data(0, self.ROLE_MODE) or "none")
-        item_type = item.data(0, self.ROLE_TYPE)
-
-        if selected:
-            brush = QBrush(
-                self.MODE_SELECTED_COLOR.get(
-                    mode,
-                    self.MODE_SELECTED_COLOR["none"],
-                )
-            )
-        elif item_type == self.TYPE_CLIP:
-            brush = QBrush(
-                self.MODE_COLOR.get(mode, self.MODE_COLOR["none"])
-            )
-        else:
-            brush = QBrush()
-
-        item.setBackground(0, brush)
-        item.setBackground(1, brush)
 
     def _remember_expanded_state(self) -> None:
         for index in range(self.topLevelItemCount()):
