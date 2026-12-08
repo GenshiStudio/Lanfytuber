@@ -31,6 +31,7 @@ class ClipOutliner(QTreeWidget):
     ROLE_TYPE = Qt.ItemDataRole.UserRole
     ROLE_ID = Qt.ItemDataRole.UserRole + 1
     ROLE_MODE = Qt.ItemDataRole.UserRole + 2
+    ROLE_DURATION = Qt.ItemDataRole.UserRole + 3
 
     TYPE_CLIP = "clip"
     TYPE_FRAME = "frame"
@@ -117,6 +118,7 @@ class ClipOutliner(QTreeWidget):
                 frame_item.setIcon(0, image_icon)
                 frame_item.setData(0, self.ROLE_TYPE, self.TYPE_FRAME)
                 frame_item.setData(0, self.ROLE_ID, frame.id)
+                frame_item.setData(1, self.ROLE_DURATION, frame.duration_ms)
                 frame_item.setToolTip(0, frame.path)
                 frame_item.setToolTip(
                     1,
@@ -328,6 +330,12 @@ class ClipOutliner(QTreeWidget):
                     item_id,
                     int(match.group(0)),
                 )
+            else:
+                previous = item.data(1, self.ROLE_DURATION)
+                if previous is not None:
+                    self.blockSignals(True)
+                    item.setText(1, f"{int(previous)} ms")
+                    self.blockSignals(False)
 
     def _emit_selection(self) -> None:
         item_type, item_id = self.selected_identity()
