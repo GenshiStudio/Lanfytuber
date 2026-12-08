@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .audio_page import AudioPage
 from .character_page import CharacterPage
 from .widgets.character_preview import CharacterPreview
 
@@ -87,7 +88,7 @@ class MainWindow(QMainWindow):
         self.nav_group.idClicked.connect(self._select_page)
         layout.addStretch(1)
 
-        version = QLabel("v0.4 · mode controller")
+        version = QLabel("v0.5 · audio engine")
         version.setObjectName("muted")
         layout.addWidget(version)
 
@@ -108,8 +109,15 @@ class MainWindow(QMainWindow):
         self.character_page.previewCleared.connect(self._clear_preview)
         self.character_page.statusChanged.connect(self._set_status)
 
+        self.audio_page = AudioPage()
+        self.audio_page.levelChanged.connect(self._set_audio_level)
+        self.audio_page.modeRequested.connect(self._audio_mode_requested)
+        self.character_page.manualOverrideRequested.connect(
+            self._manual_audio_override
+        )
+
         stack.addWidget(self.character_page)
-        stack.addWidget(self._audio_page())
+        stack.addWidget(self.audio_page)
         stack.addWidget(self._movement_page())
         stack.addWidget(self._output_page())
         stack.addWidget(self._advanced_page())
@@ -201,6 +209,15 @@ class MainWindow(QMainWindow):
 
     def _set_status(self, text: str) -> None:
         self.status_label.setText(text)
+
+    def _set_audio_level(self, level: int) -> None:
+        self.footer_audio_meter.setValue(level)
+
+    def _audio_mode_requested(self, mode: str) -> None:
+        self.character_page.apply_audio_mode(mode)
+
+    def _manual_audio_override(self) -> None:
+        self.audio_page.set_automatic(False)
 
     def _select_page(self, index: int) -> None:
         self.page_stack.setCurrentIndex(index)
