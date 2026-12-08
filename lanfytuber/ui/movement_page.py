@@ -235,6 +235,7 @@ class MovementPage(QWidget):
         self._load_controls(
             self.engine.LEVELS[index]
         )
+        self.engine.preview(self._current_level)
 
     def _load_controls(self, level: str) -> None:
         self._current_level = level
@@ -283,6 +284,8 @@ class MovementPage(QWidget):
         )
         self._settings.sync()
         self.engine.set_master_enabled(enabled)
+        if enabled:
+            self.engine.preview(self._current_level)
 
     def _profile_enabled_changed(
         self,
@@ -296,6 +299,10 @@ class MovementPage(QWidget):
         ]
         profile.enabled = bool(enabled)
         self._commit_profile()
+        if profile.enabled:
+            self.engine.preview(self._current_level)
+        else:
+            self.engine.reset()
 
     def _slider_changed(
         self,
@@ -314,6 +321,7 @@ class MovementPage(QWidget):
         ]
         setattr(profile, key, int(value))
         self._commit_profile()
+        self.engine.preview(self._current_level)
 
     def _anchor_changed(self, index: int) -> None:
         if self._loading_controls:
@@ -328,6 +336,7 @@ class MovementPage(QWidget):
         ]
         profile.anchor = value
         self._commit_profile()
+        self.engine.preview(self._current_level)
 
     def _commit_profile(self) -> None:
         level = self._current_level
