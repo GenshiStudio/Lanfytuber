@@ -5,48 +5,62 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lanfytuber.core.character_project import (
-    CharacterProject,
-    CharacterProjectError,
-)
+from lanfytuber.core.character_project import CharacterProject
 
 
 class CharacterProjectTests(unittest.TestCase):
-    def test_round_trip_uses_project_relative_paths(self) -> None:
+    def test_clip_project_round_trip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             images = root / "images"
             images.mkdir()
 
-            idle = images / "idle.png"
-            talking = images / "talking.webp"
-            idle.write_bytes(b"placeholder")
-            talking.write_bytes(b"placeholder")
+            first = images / "01.png"
+            second = images / "02.webp"
+            first.write_bytes(b"placeholder")
+            second.write_bytes(b"placeholder")
 
             project = CharacterProject()
-            project.set_image("idle", idle)
-            project.set_image("talking", talking)
+            idle = project.add_clip("Idle A")
+            project.set_clip_mode(idle.id, "idle")
+            f1 = project.add_frame(idle.id, first, duration_ms=100)
+            f2 = project.add_frame(idle.id, second, duration_ms=180)
 
-            project_file = root / "character.json"
-            project.save(project_file)
+            talk = project.add_clip("Talk A")
+            project.set_clip_mode(talk.id, "talk")
+            project.move_frame(f2.id, talk.id)
 
+            project_file = project.save(root / "character.json")
             payload = json.loads(project_file.read_text(encoding="utf-8"))
-            self.assertFalse(Path(payload["images"]["idle"]).is_absolute())
-            self.assertFalse(Path(payload["images"]["talking"]).is_absolute())
+
+            self.assertEqual(payload["version"], 2)
+            self.assertFalse(Path(payload["clips"][0]["frames"][0]["path"]).is_absolute())
 
             loaded = CharacterProject.load(project_file)
-            self.assertEqual(Path(loaded.images["idle"]), idle.resolve())
-            self.assertEqual(Path(loaded.images["talking"]), talking.resolve())
-            self.assertTrue(loaded.is_ready())
+            self.assertEqual(len(loaded.clips), 2)
+            self.assertEqual(loaded.clips[0].mode, "idle")
+            self.assertEqual(loaded.clips[1].mode, "talk")
+            self.assertEqual(loaded.clips[0].frames[0].duration_ms, 100)
+            self.assertEqual(Path(loaded.clips[1].frames[0].path), second.resolve())
 
-    def test_rejects_unknown_image_format(self) -> None:
+    def test_reorder_frames_inside_one_clip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "idle.jpg"
-            path.write_bytes(b"placeholder")
+            root = Path(tmp)
+            paths = []
+            for name in ("1.png", "2.png", "3.png"):
+                path = root / name
+                path.write_bytes(b"x")
+                paths.append(path)
 
             project = CharacterProject()
-            with self.assertRaises(CharacterProjectError):
-                project.set_image("idle", path)
+            clip = project.add_clip()
+            frames = [project.add_frame(clip.id, path) for path in paths]
+
+            project.move_frame(frames[2].id, clip.id, 0)
+            self.assertEqual(
+                [Path(frame.path).name for frame in clip.frames],
+                ["3.png", "1.png", "2.png"],
+            )
 
 
 if __name__ == "__main__":

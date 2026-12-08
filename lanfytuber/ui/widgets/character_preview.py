@@ -21,7 +21,7 @@ class CharacterPreview(QWidget):
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_label.setText(
             "Vista previa del personaje\n\n"
-            "Carga Idle o Talking para comenzar."
+            "Crea un clip y agrega imágenes para comenzar."
         )
         layout.addWidget(self.image_label)
 
@@ -42,7 +42,7 @@ class CharacterPreview(QWidget):
         self.image_label.setToolTip("")
         self.image_label.setText(
             "Vista previa del personaje\n\n"
-            "Carga Idle o Talking para comenzar."
+            "Crea un clip y agrega imágenes para comenzar."
         )
 
     def resizeEvent(self, event) -> None:

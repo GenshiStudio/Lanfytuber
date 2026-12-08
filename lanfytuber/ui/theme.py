@@ -23,17 +23,6 @@ QFrame#previewCanvas {
     border: 1px solid #30343a;
 }
 
-QFrame#imageSlot {
-    background: #1b1e22;
-    border: 1px solid #2f343b;
-    border-radius: 5px;
-}
-
-QFrame#imageSlot[dragActive="true"] {
-    background: #242a30;
-    border: 1px solid #6d7680;
-}
-
 QLabel#brand {
     font-size: 17px;
     font-weight: 700;
@@ -94,14 +83,9 @@ QPushButton[navButton="true"]:checked {
     font-weight: 600;
 }
 
-QPushButton[stateButton="true"]:checked {
-    background: #3a4149;
-    border-color: #69727c;
-    font-weight: 600;
-}
-
 QLineEdit,
-QComboBox {
+QComboBox,
+QSpinBox {
     min-height: 28px;
     background: #181a1e;
     border: 1px solid #353a42;
@@ -109,13 +93,40 @@ QComboBox {
     padding: 2px 7px;
 }
 
-QLineEdit:read-only {
-    color: #a7adb5;
+QLineEdit:focus,
+QComboBox:focus,
+QSpinBox:focus {
+    border-color: #59616c;
 }
 
 QComboBox::drop-down {
     border: 0;
     width: 24px;
+}
+
+QTreeWidget {
+    background: #15171a;
+    border: 1px solid #30343a;
+    border-radius: 4px;
+    outline: 0;
+}
+
+QTreeWidget::item {
+    min-height: 28px;
+    padding: 2px 4px;
+}
+
+QTreeWidget::item:selected {
+    background: #414852;
+    color: #ffffff;
+}
+
+QHeaderView::section {
+    background: #202328;
+    color: #9ca3ad;
+    border: 0;
+    border-bottom: 1px solid #343941;
+    padding: 5px 6px;
 }
 
 QSlider::groove:horizontal {
