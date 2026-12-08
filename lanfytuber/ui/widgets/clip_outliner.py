@@ -88,6 +88,7 @@ class ClipOutliner(QTreeWidget):
     clipModeRequested = Signal(str, str)
     clipCyclesEdited = Signal(str, int)
     duplicateClipRequested = Signal(str)
+    expansionChanged = Signal()
     deleteRequested = Signal()
 
     ROLE_TYPE = Qt.ItemDataRole.UserRole
@@ -177,8 +178,15 @@ class ClipOutliner(QTreeWidget):
         *,
         selected_type: str = "",
         selected_id: str = "",
+        expanded_state: dict[str, bool] | None = None,
     ) -> None:
-        self._remember_expanded_state()
+        if expanded_state is None:
+            self._remember_expanded_state()
+        else:
+            self._expanded_state = {
+                str(key): bool(value)
+                for key, value in expanded_state.items()
+            }
         self.blockSignals(True)
         self.clear()
 
@@ -607,6 +615,7 @@ class ClipOutliner(QTreeWidget):
 
         self._sync_expansion_header()
         self.viewport().update()
+        self.expansionChanged.emit()
 
     def toggle_all_clips_expanded(self) -> bool:
         expanded = not self.all_clips_expanded()
@@ -620,6 +629,10 @@ class ClipOutliner(QTreeWidget):
     def _sync_expansion_header(self) -> None:
         marker = "▾" if self.all_clips_expanded() else "▸"
         self.headerItem().setText(0, f"{marker}  Clip / imagen")
+
+    def expanded_state(self) -> dict[str, bool]:
+        self._remember_expanded_state()
+        return dict(self._expanded_state)
 
     def _remember_expanded_state(self) -> None:
         for index in range(self.topLevelItemCount()):
@@ -636,6 +649,7 @@ class ClipOutliner(QTreeWidget):
             self._expanded_state[clip_id] = item.isExpanded()
 
         self._sync_expansion_header()
+        self.expansionChanged.emit()
 
     def _clip_id_for_target(self, item: QTreeWidgetItem | None) -> str:
         if item is None:
