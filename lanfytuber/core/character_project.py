@@ -52,6 +52,22 @@ class CharacterProject:
     def remove_clip(self, clip_id: str) -> None:
         self.clips = [clip for clip in self.clips if clip.id != clip_id]
 
+    def move_clip(
+        self,
+        clip_id: str,
+        target_index: int,
+    ) -> int:
+        clip = self.clip(clip_id)
+        old_index = self.clips.index(clip)
+        self.clips.pop(old_index)
+
+        if old_index < target_index:
+            target_index -= 1
+
+        target_index = max(0, min(int(target_index), len(self.clips)))
+        self.clips.insert(target_index, clip)
+        return target_index
+
     def duplicate_clip(self, clip_id: str) -> Clip:
         source = self.clip(clip_id)
         source_index = self.clips.index(source)
