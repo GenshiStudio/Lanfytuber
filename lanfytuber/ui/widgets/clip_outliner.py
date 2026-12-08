@@ -3,8 +3,15 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QDragEnterEvent, QDragMoveEvent, QDropEvent
+from PySide6.QtCore import QByteArray, QMimeData, Qt, Signal
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QDrag,
+    QDragEnterEvent,
+    QDragMoveEvent,
+    QDropEvent,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -49,6 +56,7 @@ class ClipOutliner(QTreeWidget):
     }
 
     SUPPORTED_SUFFIXES = {".png", ".webp"}
+    MIME_FRAME_ID = "application/x-lanfytuber-frame-id"
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -240,32 +248,55 @@ class ClipOutliner(QTreeWidget):
         menu.exec(event.globalPos())
 
     def startDrag(self, supported_actions) -> None:
+        """Start a model-owned drag without Qt removing the source item."""
         item = self.currentItem()
         if item is None or item.data(0, self.ROLE_TYPE) != self.TYPE_FRAME:
             return
-        super().startDrag(supported_actions)
+
+        frame_id = str(item.data(0, self.ROLE_ID) or "")
+        if not frame_id:
+            return
+
+        mime = QMimeData()
+        mime.setData(
+            self.MIME_FRAME_ID,
+            QByteArray(frame_id.encode("utf-8")),
+        )
+
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+
+        icon = item.icon(0)
+        if not icon.isNull():
+            drag.setPixmap(icon.pixmap(18, 18))
+
+        # We own the actual model move. Using our own QDrag prevents
+        # QAbstractItemView from deleting the source row after drop.
+        drag.exec(Qt.DropAction.MoveAction)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if self._has_supported_urls(event):
             event.acceptProposedAction()
             return
 
-        if event.source() is self:
-            item = self.currentItem()
-            if (
-                item is not None
-                and item.data(0, self.ROLE_TYPE) == self.TYPE_FRAME
-            ):
-                event.acceptProposedAction()
-                return
+        if event.mimeData().hasFormat(self.MIME_FRAME_ID):
+            event.setDropAction(Qt.DropAction.MoveAction)
+            event.accept()
+            return
 
         event.ignore()
 
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:
-        if self._has_supported_urls(event) or event.source() is self:
+        if self._has_supported_urls(event):
             event.acceptProposedAction()
-        else:
-            event.ignore()
+            return
+
+        if event.mimeData().hasFormat(self.MIME_FRAME_ID):
+            event.setDropAction(Qt.DropAction.MoveAction)
+            event.accept()
+            return
+
+        event.ignore()
 
     def dropEvent(self, event: QDropEvent) -> None:
         target_item = self.itemAt(event.position().toPoint())
@@ -285,28 +316,29 @@ class ClipOutliner(QTreeWidget):
                 event.acceptProposedAction()
             return
 
-        if event.source() is self:
-            source_item = self.currentItem()
-            if (
-                source_item is None
-                or source_item.data(0, self.ROLE_TYPE) != self.TYPE_FRAME
-            ):
-                event.ignore()
-                return
-
+        if event.mimeData().hasFormat(self.MIME_FRAME_ID):
             target_clip_id = self._clip_id_for_target(target_item)
             if not target_clip_id:
                 event.ignore()
                 return
 
-            frame_id = str(source_item.data(0, self.ROLE_ID) or "")
+            raw_id = bytes(
+                event.mimeData().data(self.MIME_FRAME_ID)
+            ).decode("utf-8", errors="ignore")
+            frame_id = raw_id.strip()
+            if not frame_id:
+                event.ignore()
+                return
+
             target_index = self._target_frame_index(target_item)
             self.frameMoveRequested.emit(
                 frame_id,
                 target_clip_id,
                 target_index,
             )
-            event.acceptProposedAction()
+
+            event.setDropAction(Qt.DropAction.MoveAction)
+            event.accept()
             return
 
         event.ignore()
@@ -355,12 +387,64 @@ class ClipOutliner(QTreeWidget):
     def _target_frame_index(self, item: QTreeWidgetItem | None) -> int:
         if item is None:
             return 10**9
+
         if item.data(0, self.ROLE_TYPE) == self.TYPE_CLIP:
             return item.childCount()
+
         parent = item.parent()
         if parent is None:
             return 10**9
-        return parent.indexOfChild(item)
+
+        index = parent.indexOfChild(item)
+        if (
+            self.dropIndicatorPosition()
+            == QAbstractItemView.DropIndicatorPosition.BelowItem
+        ):
+            index += 1
+        return index
+
+    def apply_frame_move(
+        self,
+        frame_id: str,
+        target_clip_id: str,
+        target_index: int,
+    ) -> None:
+        """Mirror a completed model move without rebuilding the tree."""
+        source_item: QTreeWidgetItem | None = None
+        target_clip_item: QTreeWidgetItem | None = None
+
+        for top_index in range(self.topLevelItemCount()):
+            clip_item = self.topLevelItem(top_index)
+            if str(clip_item.data(0, self.ROLE_ID) or "") == target_clip_id:
+                target_clip_item = clip_item
+
+            for child_index in range(clip_item.childCount()):
+                child = clip_item.child(child_index)
+                if str(child.data(0, self.ROLE_ID) or "") == frame_id:
+                    source_item = child
+
+        if source_item is None or target_clip_item is None:
+            return
+
+        source_parent = source_item.parent()
+        if source_parent is None:
+            return
+
+        source_index = source_parent.indexOfChild(source_item)
+
+        self.blockSignals(True)
+        moved_item = source_parent.takeChild(source_index)
+        target_index = max(0, min(target_index, target_clip_item.childCount()))
+        target_clip_item.insertChild(target_index, moved_item)
+        target_clip_item.setExpanded(True)
+        self.setCurrentItem(moved_item)
+        self.scrollToItem(
+            moved_item,
+            QAbstractItemView.ScrollHint.EnsureVisible,
+        )
+        self.blockSignals(False)
+
+        self._emit_selection()
 
     def _has_supported_urls(self, event) -> bool:
         return bool(self._supported_paths(event))
