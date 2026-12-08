@@ -190,8 +190,6 @@ QFrame#separator {
     min-height: 1px;
     max-height: 1px;
 }
-"""
-
 QToolButton[modeControl="idle"] {
     min-width: 18px;
     min-height: 18px;
@@ -238,3 +236,4 @@ QToolButton[modeMenu="true"] {
     background: transparent;
     color: #9ca3ad;
 }
+"""
