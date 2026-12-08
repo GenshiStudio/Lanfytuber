@@ -7,7 +7,7 @@ set "PYTHONW=%~dp0.venv\Scripts\pythonw.exe"
 
 if not exist "%PYTHON%" goto :setup
 
-"%PYTHON%" -c "import PySide6" >nul 2>&1
+"%PYTHON%" -c "import PySide6, pyaudiowpatch" >nul 2>&1
 if errorlevel 1 goto :setup
 
 goto :run
@@ -36,7 +36,7 @@ echo [Lanfytuber] Instalando dependencias...
 "%PYTHON%" -m pip install -r requirements.txt
 if errorlevel 1 goto :fail
 
-"%PYTHON%" -c "import PySide6" >nul 2>&1
+"%PYTHON%" -c "import PySide6, pyaudiowpatch" >nul 2>&1
 if errorlevel 1 goto :fail
 
 echo.
