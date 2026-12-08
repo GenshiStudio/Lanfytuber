@@ -60,6 +60,10 @@ class CharacterPage(QWidget):
         self.add_clip_button.setText("+ Clip")
         self.add_clip_button.setToolTip("Crear clip")
 
+        self.expand_all_button = QToolButton()
+        self.expand_all_button.setText("▾")
+        self.expand_all_button.setToolTip("Plegar todos los clips")
+
         self.add_images_button = QToolButton()
         self.add_images_button.setText("+ Img")
         self.add_images_button.setToolTip(
@@ -113,6 +117,7 @@ class CharacterPage(QWidget):
 
         for button in (
             self.add_clip_button,
+            self.expand_all_button,
             self.add_images_button,
             self.load_project_button,
             self.save_project_button,
@@ -128,11 +133,13 @@ class CharacterPage(QWidget):
             button.setAutoRaise(True)
 
         self.add_clip_button.clicked.connect(self._add_clip)
+        self.expand_all_button.clicked.connect(self._toggle_all_clips)
         self.add_images_button.clicked.connect(self._add_images)
         self.load_project_button.clicked.connect(self._load_project)
         self.save_project_button.clicked.connect(self._save_project)
 
         toolbar.addWidget(self.add_clip_button)
+        toolbar.addWidget(self.expand_all_button)
         toolbar.addWidget(self.add_images_button)
         toolbar.addSpacing(4)
         toolbar.addWidget(self.idle_mode_button)
@@ -150,6 +157,12 @@ class CharacterPage(QWidget):
         self.outliner.filesDropped.connect(self._files_dropped)
         self.outliner.frameMoveRequested.connect(
             self._frame_move_requested
+        )
+        self.outliner.clipMoveRequested.connect(
+            self._clip_move_requested
+        )
+        self.outliner.expansionStateChanged.connect(
+            self._sync_expand_button
         )
         self.outliner.frameDurationEdited.connect(
             self._duration_changed
@@ -171,6 +184,18 @@ class CharacterPage(QWidget):
         )
 
         layout.addWidget(self.outliner, 1)
+
+    def _toggle_all_clips(self) -> None:
+        expanded = self.outliner.toggle_all_clips_expanded()
+        self._sync_expand_button(expanded)
+
+    def _sync_expand_button(self, all_expanded: bool) -> None:
+        if all_expanded:
+            self.expand_all_button.setText("▾")
+            self.expand_all_button.setToolTip("Plegar todos los clips")
+        else:
+            self.expand_all_button.setText("▸")
+            self.expand_all_button.setToolTip("Desplegar todos los clips")
 
     def _add_clip(self) -> None:
         clip = self.project.add_clip()
@@ -425,6 +450,21 @@ class CharacterPage(QWidget):
             QMessageBox.warning(self, "Duración no válida", str(exc))
 
         self._refresh(ClipOutliner.TYPE_FRAME, frame_id)
+
+    def _clip_move_requested(
+        self,
+        clip_id: str,
+        target_index: int,
+    ) -> None:
+        final_index = self.project.move_clip(
+            clip_id,
+            target_index,
+        )
+        self.outliner.apply_clip_move(
+            clip_id,
+            final_index,
+        )
+        self.statusChanged.emit("●  Orden de clips actualizado")
 
     def _frame_move_requested(
         self,
