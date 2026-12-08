@@ -59,7 +59,7 @@ python -m lanfytuber
 
 En Windows puedes iniciar Lanfytuber con doble clic en `Lanfytuber.bat` desde la raíz del repositorio. En el primer arranque, el launcher crea `.venv` e instala automáticamente las dependencias que falten; los siguientes arranques son directos.
 
-La versión actual incluye el **Clip Player V0.3**: los clips raíz se reproducen en loop dentro del Preview respetando la duración individual de cada imagen. Seleccionar una imagen pausa el loop y muestra ese frame. El runtime usa un timer que sólo despierta al cambiar de frame y el Preview mantiene una caché acotada de imágenes para evitar releer disco en cada vuelta. La captura de audio todavía no está conectada.
+La versión actual incluye el **Mode Controller V0.4**: botones compactos Idle/Talk, rotación `Secuencial` o `Random`, ciclos configurables por clip y reproducción automática de la pool asignada a cada modo. Cada clip muestra sus ciclos junto a `IDLE`/`TALK`, y la selección del outliner conserva un highlight intenso del color de su tipo. La captura de audio todavía no está conectada.
 
 
 ## Estado
