@@ -30,6 +30,7 @@ class CharacterPage(QWidget):
     statusChanged = Signal(str)
     manualOverrideRequested = Signal()
     projectLoaded = Signal()
+    movementTriggered = Signal(str)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -38,8 +39,13 @@ class CharacterPage(QWidget):
         self.current_project_path = ""
         self._settings = QSettings()
 
+        self._movement_last_mode = ""
+        self._movement_last_clip_id = ""
+        self._movement_last_frame_path = ""
+
         self.clip_player = ClipPlayer(self)
         self.clip_player.frameChanged.connect(self._player_frame_changed)
+        self.clip_player.clipStarted.connect(self._clip_started)
         self.clip_player.clipFinished.connect(self._mode_clip_finished)
 
         self.mode_controller = ModeController(self)
@@ -319,6 +325,7 @@ class CharacterPage(QWidget):
             self.clip_player.stop(emit_signal=False)
 
             clip, frame = self.project.frame(item_id)
+            self._note_frame_transition(frame.path)
             self.previewRequested.emit(
                 frame.path,
                 f"{clip.name} · {frame.duration_ms} ms",
@@ -387,15 +394,30 @@ class CharacterPage(QWidget):
             f"{clip.name} · {cycles}×"
         )
 
+    def _clip_started(
+        self,
+        clip_id: str,
+        clip_name: str,
+    ) -> None:
+        previous = self._movement_last_clip_id
+        if previous and previous != clip_id:
+            self.movementTriggered.emit("clip")
+        self._movement_last_clip_id = clip_id
+
     def _mode_clip_finished(self, clip_id: str) -> None:
         if self.mode_controller.active_mode:
             self.mode_controller.advance()
 
     def _mode_started(self, mode: str) -> None:
+        previous = self._movement_last_mode
+        if previous and previous != mode:
+            self.movementTriggered.emit("mode")
+        self._movement_last_mode = mode
         self._sync_mode_buttons()
 
     def _mode_stopped(self) -> None:
         self.clip_player.stop(emit_signal=False)
+        self._movement_last_mode = ""
         self._sync_mode_buttons()
 
     def _stop_mode_playback(self) -> None:
@@ -433,6 +455,7 @@ class CharacterPage(QWidget):
         frame_count: int,
         duration_ms: int,
     ) -> None:
+        self._note_frame_transition(path)
         self.previewRequested.emit(
             path,
             (
@@ -441,6 +464,17 @@ class CharacterPage(QWidget):
                 f"{duration_ms} ms"
             ),
         )
+
+    def _note_frame_transition(self, path: str) -> None:
+        previous = self._movement_last_frame_path
+        if previous and previous != path:
+            self.movementTriggered.emit("frame")
+        self._movement_last_frame_path = path
+
+    def _reset_movement_tracking(self) -> None:
+        self._movement_last_mode = ""
+        self._movement_last_clip_id = ""
+        self._movement_last_frame_path = ""
 
     def _rename_clip(self, clip_id: str, name: str) -> None:
         try:
@@ -660,6 +694,7 @@ class CharacterPage(QWidget):
 
         self._stop_mode_playback()
         self.clip_player.stop(emit_signal=False)
+        self._reset_movement_tracking()
         self.project = project
         self.current_project_path = str(resolved)
         self.previewCleared.emit()
