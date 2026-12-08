@@ -231,7 +231,14 @@ class MovementEngine(QObject):
                 * impulse.direction
             )
 
-            offset_y -= bounce
+            # Bounce respects the selected anchor. With Base it is
+            # an elastic vertical deformation around the fixed lower edge,
+            # so the PNG never lifts off its floor. Center keeps the older
+            # whole-image translation behaviour.
+            if profile.anchor == "base":
+                scale_y += bounce
+            else:
+                offset_y -= bounce
 
             # Squash/stretch uses the bottom-center pivot when Base is
             # selected: the PNG widens in X and compresses toward its fixed
