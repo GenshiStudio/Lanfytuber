@@ -3,8 +3,6 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
-    QCheckBox,
-    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -19,6 +17,7 @@ from PySide6.QtWidgets import (
 from .audio_page import AudioPage
 from .character_page import CharacterPage
 from .movement_page import MovementPage
+from .output_page import OutputPage
 from .widgets.character_preview import CharacterPreview
 
 
@@ -54,6 +53,9 @@ class MainWindow(QMainWindow):
 
         self.movement_page.engine.transformChanged.connect(
             self.character_preview.set_transform
+        )
+        self.movement_page.engine.transformChanged.connect(
+            self.output_page.set_transform
         )
 
         body.addWidget(self.sidebar)
@@ -98,7 +100,7 @@ class MainWindow(QMainWindow):
         self.nav_group.idClicked.connect(self._select_page)
         layout.addStretch(1)
 
-        version = QLabel("v0.6 · movement engine")
+        version = QLabel("v0.7 · obs bridge")
         version.setObjectName("muted")
         layout.addWidget(version)
 
@@ -137,10 +139,12 @@ class MainWindow(QMainWindow):
             self.movement_page.reset
         )
 
+        self.output_page = OutputPage()
+
         stack.addWidget(self.character_page)
         stack.addWidget(self.audio_page)
         stack.addWidget(self.movement_page)
-        stack.addWidget(self._output_page())
+        stack.addWidget(self.output_page)
         stack.addWidget(self._advanced_page())
 
         layout.addWidget(stack)
@@ -221,11 +225,13 @@ class MainWindow(QMainWindow):
         return frame
 
     def _show_preview(self, path: str, label: str) -> None:
+        self.output_page.set_image(path)
         if self.character_preview.set_image(path):
             self.preview_state_label.setText(label)
 
     def _clear_preview(self) -> None:
         self.movement_page.reset()
+        self.output_page.clear_image()
         self.character_preview.clear()
         self.preview_state_label.setText("Sin selección")
 
@@ -272,49 +278,9 @@ class MainWindow(QMainWindow):
         line.setObjectName("separator")
         return line
 
-    def _output_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
-
-        layout.addLayout(
-            self._section_header(
-                "Salida",
-                "Ventana limpia que OBS capturará sin mostrar la interfaz.",
-            )
-        )
-        layout.addWidget(self._separator())
-
-        layout.addWidget(QLabel("FPS"))
-        fps = QComboBox()
-        fps.addItems(["15", "30", "60"])
-        fps.setCurrentText("30")
-        layout.addWidget(fps)
-
-        layout.addWidget(QLabel("Fondo"))
-        background = QComboBox()
-        background.addItems(["Transparente", "Verde", "Azul", "Personalizado"])
-        layout.addWidget(background)
-
-        layout.addWidget(QLabel("Resolución"))
-        resolution = QComboBox()
-        resolution.addItems(["Auto", "1280 × 720", "1920 × 1080"])
-        layout.addWidget(resolution)
-
-        always_on_top = QCheckBox("Ventana siempre visible")
-        click_through = QCheckBox("Click-through")
-        layout.addWidget(always_on_top)
-        layout.addWidget(click_through)
-
-        layout.addWidget(self._separator())
-
-        start = QPushButton("Iniciar modo Stream")
-        start.setEnabled(False)
-        start.setToolTip("Pendiente del runtime de salida.")
-        layout.addWidget(start)
-        layout.addStretch(1)
-        return page
+    def closeEvent(self, event) -> None:
+        self.output_page.stop_bridge()
+        super().closeEvent(event)
 
     def _advanced_page(self) -> QWidget:
         page = QWidget()
