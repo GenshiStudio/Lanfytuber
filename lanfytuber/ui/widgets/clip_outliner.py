@@ -86,6 +86,7 @@ class ClipOutliner(QTreeWidget):
     clipRenameRequested = Signal(str, str)
     clipModeRequested = Signal(str, str)
     clipCyclesEdited = Signal(str, int)
+    duplicateClipRequested = Signal(str)
     deleteRequested = Signal()
 
     ROLE_TYPE = Qt.ItemDataRole.UserRole
@@ -300,6 +301,21 @@ class ClipOutliner(QTreeWidget):
                 event.accept()
                 return
 
+        if (
+            event.key() == Qt.Key.Key_D
+            and event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+        ):
+            item = self.currentItem()
+            if (
+                item is not None
+                and item.data(0, self.ROLE_TYPE) == self.TYPE_CLIP
+            ):
+                clip_id = str(item.data(0, self.ROLE_ID) or "")
+                if clip_id:
+                    self.duplicateClipRequested.emit(clip_id)
+                    event.accept()
+                    return
+
         if event.key() == Qt.Key.Key_F2:
             item = self.currentItem()
             if item is not None:
@@ -329,6 +345,12 @@ class ClipOutliner(QTreeWidget):
 
         rename_action = menu.addAction("Renombrar")
         rename_action.triggered.connect(lambda: self.editItem(item, 0))
+
+        duplicate_action = menu.addAction("Duplicar")
+        duplicate_action.setShortcut("Shift+D")
+        duplicate_action.triggered.connect(
+            lambda: self.duplicateClipRequested.emit(clip_id)
+        )
 
         mode_menu = menu.addMenu("Modo")
         for mode, label in (
