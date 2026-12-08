@@ -141,11 +141,6 @@ QTreeWidget::item {
     padding: 1px 3px;
 }
 
-QTreeWidget::item:selected {
-    background: #414852;
-    color: #ffffff;
-}
-
 QHeaderView::section {
     background: #202328;
     color: #9ca3ad;
@@ -196,3 +191,50 @@ QFrame#separator {
     max-height: 1px;
 }
 """
+
+QToolButton[modeControl="idle"] {
+    min-width: 18px;
+    min-height: 18px;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: #9a3b43;
+}
+
+QToolButton[modeControl="idle"]:hover {
+    color: #d85a64;
+}
+
+QToolButton[modeControl="idle"][active="true"] {
+    color: #ff6b75;
+    background: #5a2027;
+    border-radius: 3px;
+}
+
+QToolButton[modeControl="talk"] {
+    min-width: 18px;
+    min-height: 18px;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: #3f8f5d;
+}
+
+QToolButton[modeControl="talk"]:hover {
+    color: #68c987;
+}
+
+QToolButton[modeControl="talk"][active="true"] {
+    color: #7ee69b;
+    background: #1f5a36;
+    border-radius: 3px;
+}
+
+QToolButton[modeMenu="true"] {
+    min-width: 14px;
+    min-height: 18px;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: #9ca3ad;
+}
