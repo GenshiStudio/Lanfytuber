@@ -190,6 +190,26 @@ QFrame#separator {
     min-height: 1px;
     max-height: 1px;
 }
+QToolButton[movementTab="true"] {
+    min-height: 24px;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: #9ca3ad;
+}
+
+QToolButton[movementTab="true"]:hover {
+    background: #292d33;
+    color: #ffffff;
+}
+
+QToolButton[movementTab="true"]:checked {
+    background: #343941;
+    color: #ffffff;
+    font-weight: 600;
+}
+
 QToolButton[modeControl="idle"] {
     min-width: 18px;
     min-height: 18px;
