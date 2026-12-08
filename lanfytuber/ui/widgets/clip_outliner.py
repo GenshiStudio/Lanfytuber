@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QDragEnterEvent, QDragMoveEvent, QDropEvent
+from PySide6.QtGui import QBrush, QColor, QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -17,7 +17,7 @@ from ...core.character_project import CharacterProject
 class ClipOutliner(QTreeWidget):
     """Flat clip outliner: clips at root, frames one level below."""
 
-    selectionChanged = Signal(str, str)
+    identitySelectionChanged = Signal(str, str)
     filesDropped = Signal(str, list)
     frameMoveRequested = Signal(str, str, int)
 
@@ -194,7 +194,7 @@ class ClipOutliner(QTreeWidget):
 
     def _emit_selection(self) -> None:
         item_type, item_id = self.selected_identity()
-        self.selectionChanged.emit(item_type, item_id)
+        self.identitySelectionChanged.emit(item_type, item_id)
 
     def _clip_id_for_target(self, item: QTreeWidgetItem | None) -> str:
         if item is None:
