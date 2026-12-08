@@ -263,9 +263,10 @@ class CharacterProject:
                 if not isinstance(raw_path, str) or not raw_path:
                     continue
 
-                path = Path(raw_path)
-                if not path.is_absolute():
-                    path = (source.parent / path).resolve()
+                path = cls._resolve_loaded_path(
+                    raw_path,
+                    source.parent,
+                )
 
                 duration = raw_frame.get("duration_ms", 120)
                 try:
@@ -309,9 +310,7 @@ class CharacterProject:
             if not isinstance(raw, str) or not raw:
                 continue
 
-            path = Path(raw)
-            if not path.is_absolute():
-                path = (base_dir / path).resolve()
+            path = cls._resolve_loaded_path(raw, base_dir)
 
             clip = project.add_clip(name)
             clip.mode = mode
@@ -324,6 +323,51 @@ class CharacterProject:
             )
 
         return project
+
+    @classmethod
+    def _resolve_loaded_path(
+        cls,
+        raw_path: str,
+        project_dir: Path,
+    ) -> Path:
+        """Resolve project image paths robustly after the JSON is moved.
+
+        Older projects may contain paths relative to the drive/workspace root
+        instead of the JSON directory. Keep the stored string untouched in the
+        JSON, but at load time try a small set of deterministic roots.
+        """
+        raw = Path(raw_path)
+
+        if raw.is_absolute():
+            return raw.resolve()
+
+        candidates: list[Path] = []
+
+        # Normal portable project path: relative to the JSON itself.
+        candidates.append((project_dir / raw).resolve())
+
+        # Common migrated layout: project moved one directory deeper, e.g.
+        # B:/lanfytuber_character.json -> B:/Lanfytuber/project.json while
+        # assets remain under B:/Genshify/...
+        for parent in project_dir.parents:
+            candidates.append((parent / raw).resolve())
+
+        # Also consider the current working directory used by the launcher.
+        candidates.append((Path.cwd() / raw).resolve())
+
+        seen: set[str] = set()
+        for candidate in candidates:
+            key = str(candidate).casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            if candidate.is_file():
+                return candidate
+
+        # Preserve the canonical project-relative interpretation when no
+        # candidate exists. Missing files are reported separately and never
+        # cause clips to be discarded.
+        return candidates[0]
 
     def _next_clip_name(self) -> str:
         used = {clip.name for clip in self.clips}
