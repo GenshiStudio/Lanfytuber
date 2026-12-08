@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -220,7 +220,12 @@ class MainWindow(QMainWindow):
         self.character_page.apply_audio_mode(mode)
 
     def _manual_audio_override(self) -> None:
-        self.audio_page.set_automatic(False)
+        # Manual mode buttons must never break automatic audio ownership.
+        # Reassert the current gate state after the click finishes.
+        QTimer.singleShot(
+            0,
+            self.audio_page.reapply_current_mode,
+        )
 
     def _select_page(self, index: int) -> None:
         self.page_stack.setCurrentIndex(index)
