@@ -318,26 +318,25 @@ class ClipOutliner(QTreeWidget):
         target_item = self.itemAt(event.position().toPoint())
 
         if self._has_supported_urls(event):
-            clip_id = (
-                self._clip_id_for_target(target_item)
-                or self.selected_clip_id()
-            )
+            clip_id = self._clip_id_for_target(target_item)
             if not clip_id:
+                self._clear_drop_highlight()
                 event.ignore()
                 return
 
             paths = self._supported_paths(event)
             if paths:
                 self.filesDropped.emit(clip_id, paths)
+                self._clear_drop_highlight()
                 event.acceptProposedAction()
             return
 
         if event.mimeData().hasFormat(self.MIME_FRAME_ID):
-            target_clip_id = (
-                self._clip_id_for_target(target_item)
-                or self.selected_clip_id()
+            target_clip_id, target_index, _ = self._frame_drop_target(
+                event.position().toPoint()
             )
             if not target_clip_id:
+                self._clear_drop_highlight()
                 event.ignore()
                 return
 
@@ -346,20 +345,22 @@ class ClipOutliner(QTreeWidget):
             ).decode("utf-8", errors="ignore")
             frame_id = raw_id.strip()
             if not frame_id:
+                self._clear_drop_highlight()
                 event.ignore()
                 return
 
-            target_index = self._target_frame_index(target_item)
             self.frameMoveRequested.emit(
                 frame_id,
                 target_clip_id,
                 target_index,
             )
 
+            self._clear_drop_highlight()
             event.setDropAction(Qt.DropAction.MoveAction)
             event.accept()
             return
 
+        self._clear_drop_highlight()
         event.ignore()
 
     def _item_edited(self, item: QTreeWidgetItem, column: int) -> None:
