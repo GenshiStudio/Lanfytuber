@@ -195,6 +195,40 @@ class CharacterProjectTests(unittest.TestCase):
             )
 
 
+    def test_workflow_fingerprint_survives_external_rename(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / "frame.png"
+            image.write_bytes(b"x")
+
+            project = CharacterProject()
+            clip = project.add_clip("Idle")
+            project.set_clip_mode(clip.id, "idle")
+            project.add_frame(clip.id, image)
+
+            original = project.save(root / "workflow.json")
+            original_fingerprint = CharacterProject.file_fingerprint(
+                original
+            )
+
+            renamed = root / "workflow renombrado.json"
+            original.rename(renamed)
+            renamed_fingerprint = CharacterProject.file_fingerprint(
+                renamed
+            )
+
+            self.assertTrue(original_fingerprint)
+            self.assertEqual(
+                original_fingerprint,
+                renamed_fingerprint,
+            )
+
+            renamed.write_text("{broken", encoding="utf-8")
+            self.assertEqual(
+                CharacterProject.file_fingerprint(renamed),
+                "",
+            )
+
     def test_load_moved_project_resolves_assets_from_parent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
