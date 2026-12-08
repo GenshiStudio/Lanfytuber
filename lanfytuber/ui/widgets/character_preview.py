@@ -2,21 +2,15 @@ from __future__ import annotations
 
 from collections import OrderedDict
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPainter, QPixmap
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 
 class CharacterPreview(QWidget):
-    """Cached preview with a movement-safe virtual floor."""
+    """Cached preview with center or true bottom-edge anchoring."""
 
     MAX_CACHE_BYTES = 256 * 1024 * 1024
-
-    # Permanent safe area. Keeping it stable prevents the character from
-    # changing apparent size whenever a movement impulse starts or ends.
-    SAFE_SIDE_RATIO = 0.08
-    SAFE_TOP_RATIO = 0.06
-    SAFE_BOTTOM_RATIO = 0.16
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -164,47 +158,23 @@ class CharacterPreview(QWidget):
             self._cache_bytes -= size_bytes
 
     def _base_scaled_pixmap(self) -> QPixmap:
-        target = self._safe_target_size()
+        available = self.image_label.size()
 
         if (
             not self._scaled_pixmap.isNull()
-            and self._scaled_size == target
+            and self._scaled_size == available
         ):
             return self._scaled_pixmap
 
         self._scaled_pixmap = (
             self._source_pixmap.scaled(
-                target,
+                available,
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
         )
-        self._scaled_size = target
+        self._scaled_size = available
         return self._scaled_pixmap
-
-    def _safe_target_size(self) -> QSize:
-        available = self.image_label.size()
-
-        width = max(
-            1,
-            int(
-                available.width()
-                * (1.0 - (self.SAFE_SIDE_RATIO * 2.0))
-            ),
-        )
-        height = max(
-            1,
-            int(
-                available.height()
-                * (
-                    1.0
-                    - self.SAFE_TOP_RATIO
-                    - self.SAFE_BOTTOM_RATIO
-                )
-            ),
-        )
-
-        return QSize(width, height)
 
     def _refresh_scaled(self) -> None:
         if self._source_pixmap.isNull():
@@ -227,31 +197,17 @@ class CharacterPreview(QWidget):
         x = (
             available.width() - scaled.width()
         ) / 2.0
-
-        safe_top = (
-            available.height()
-            * self.SAFE_TOP_RATIO
-        )
-        floor_y = (
-            available.height()
-            * (1.0 - self.SAFE_BOTTOM_RATIO)
-        )
-        safe_height = floor_y - safe_top
-
-        if self._anchor == "center":
-            y = (
-                safe_top
-                + (safe_height - scaled.height()) / 2.0
-            )
-            anchor_y = y + scaled.height() / 2.0
-        else:
-            # Base mode is pinned to a virtual floor above the real widget
-            # edge. Rotation/stretch may cross that floor without being
-            # clipped by the preview boundary.
-            y = floor_y - scaled.height()
-            anchor_y = floor_y
+        y = (
+            available.height() - scaled.height()
+        ) / 2.0
 
         anchor_x = x + scaled.width() / 2.0
+        if self._anchor == "center":
+            anchor_y = y + scaled.height() / 2.0
+        else:
+            # True base pivot: squash/stretch and rotation happen around
+            # the bottom-center edge of the displayed PNG.
+            anchor_y = y + scaled.height()
 
         offset_px = (
             self._offset_y * available.height()
