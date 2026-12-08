@@ -90,7 +90,7 @@ class CharacterProject:
         frame_id: str,
         target_clip_id: str,
         target_index: int | None = None,
-    ) -> None:
+    ) -> int:
         source_clip, frame = self.frame(frame_id)
         target_clip = self.clip(target_clip_id)
 
@@ -104,6 +104,7 @@ class CharacterProject:
 
         target_index = max(0, min(target_index, len(target_clip.frames)))
         target_clip.frames.insert(target_index, frame)
+        return target_index
 
     def clip(self, clip_id: str) -> Clip:
         for clip in self.clips:
