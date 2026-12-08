@@ -293,16 +293,26 @@ class ClipOutliner(QTreeWidget):
         event.ignore()
 
     def dragMoveEvent(self, event: QDragMoveEvent) -> None:
+        pos = event.position().toPoint()
+
         if self._has_supported_urls(event):
+            self._update_external_drop_highlight(pos)
             event.acceptProposedAction()
             return
 
         if event.mimeData().hasFormat(self.MIME_FRAME_ID):
-            event.setDropAction(Qt.DropAction.MoveAction)
-            event.accept()
-            return
+            clip_id, _, _ = self._frame_drop_target(pos)
+            if clip_id:
+                event.setDropAction(Qt.DropAction.MoveAction)
+                event.accept()
+                return
 
+        self._clear_drop_highlight()
         event.ignore()
+
+    def dragLeaveEvent(self, event) -> None:
+        self._clear_drop_highlight()
+        super().dragLeaveEvent(event)
 
     def dropEvent(self, event: QDropEvent) -> None:
         target_item = self.itemAt(event.position().toPoint())
