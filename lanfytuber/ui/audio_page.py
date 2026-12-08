@@ -28,6 +28,7 @@ class AudioPage(QWidget):
 
         self.engine = AudioEngine(self)
         self._settings = QSettings()
+        self._migrate_settings()
         self._media_devices = QMediaDevices(self)
         self._devices = []
 
@@ -41,6 +42,20 @@ class AudioPage(QWidget):
         )
 
         self._reload_devices()
+
+    def _migrate_settings(self) -> None:
+        """Repair preferences written by pre-sync V0.5 builds."""
+        version = int(
+            self._settings.value("audio/settings_version", 0) or 0
+        )
+
+        if version < 2:
+            # Older builds could persist automatic=False just by clicking
+            # the red/green manual preview buttons. That stale value leaves
+            # the audio meter alive but disconnects Idle/Talk switching.
+            self._settings.setValue("audio/automatic", True)
+            self._settings.setValue("audio/settings_version", 2)
+            self._settings.sync()
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
