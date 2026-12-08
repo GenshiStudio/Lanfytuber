@@ -115,6 +115,9 @@ class MainWindow(QMainWindow):
         self.character_page.manualOverrideRequested.connect(
             self._manual_audio_override
         )
+        self.character_page.projectLoaded.connect(
+            self.audio_page.reapply_current_mode
+        )
 
         stack.addWidget(self.character_page)
         stack.addWidget(self.audio_page)
