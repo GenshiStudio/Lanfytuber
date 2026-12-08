@@ -59,7 +59,7 @@ python -m lanfytuber
 
 En Windows puedes iniciar Lanfytuber con doble clic en `Lanfytuber.bat` desde la raíz del repositorio. En el primer arranque, el launcher crea `.venv` e instala automáticamente las dependencias que falten; los siguientes arranques son directos.
 
-La versión actual incluye el **Mode Controller V0.4**: botones compactos Idle/Talk, rotación `Secuencial` o `Random`, ciclos configurables por clip y reproducción automática de la pool asignada a cada modo. Cada clip muestra sus ciclos junto a `IDLE`/`TALK`, y la selección del outliner conserva un highlight intenso del color de su tipo. La captura de audio todavía no está conectada.
+La versión actual incluye el **Audio Engine V0.5**: detección dinámica de entradas de audio con Qt Multimedia, medidor RMS en tiempo real, sensibilidad, umbral, histéresis, ataque y release. Con `Control automático Idle / Talk` activo, la voz conmuta directamente el Mode Controller; los controles manuales rojo/verde siguen disponibles como override y desactivan el automático.
 
 
 ## Estado
