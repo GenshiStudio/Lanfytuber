@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QProgressBar,
     QPushButton,
-    QSlider,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -19,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from .audio_page import AudioPage
 from .character_page import CharacterPage
+from .movement_page import MovementPage
 from .widgets.character_preview import CharacterPreview
 
 
@@ -51,6 +51,10 @@ class MainWindow(QMainWindow):
         self.sidebar = self._build_sidebar()
         self.controls_panel, self.page_stack = self._build_controls_panel()
         self.preview_panel = self._build_preview_panel()
+
+        self.movement_page.engine.transformChanged.connect(
+            self.character_preview.set_transform
+        )
 
         body.addWidget(self.sidebar)
         body.addWidget(self.controls_panel)
@@ -94,7 +98,7 @@ class MainWindow(QMainWindow):
         self.nav_group.idClicked.connect(self._select_page)
         layout.addStretch(1)
 
-        version = QLabel("v0.5 · audio engine")
+        version = QLabel("v0.6 · movement engine")
         version.setObjectName("muted")
         layout.addWidget(version)
 
@@ -125,9 +129,17 @@ class MainWindow(QMainWindow):
             self.audio_page.reapply_current_mode
         )
 
+        self.movement_page = MovementPage()
+        self.character_page.movementTriggered.connect(
+            self.movement_page.trigger_event
+        )
+        self.character_page.projectLoaded.connect(
+            self.movement_page.reset
+        )
+
         stack.addWidget(self.character_page)
         stack.addWidget(self.audio_page)
-        stack.addWidget(self._movement_page())
+        stack.addWidget(self.movement_page)
         stack.addWidget(self._output_page())
         stack.addWidget(self._advanced_page())
 
@@ -213,6 +225,7 @@ class MainWindow(QMainWindow):
             self.preview_state_label.setText(label)
 
     def _clear_preview(self) -> None:
+        self.movement_page.reset()
         self.character_preview.clear()
         self.preview_state_label.setText("Sin selección")
 
@@ -258,60 +271,6 @@ class MainWindow(QMainWindow):
         line = QFrame()
         line.setObjectName("separator")
         return line
-
-    def _slider_block(
-        self,
-        label: str,
-        value: int,
-        minimum: int = 0,
-        maximum: int = 100,
-    ) -> QVBoxLayout:
-        block = QVBoxLayout()
-        block.setSpacing(3)
-
-        header = QHBoxLayout()
-        caption = QLabel(label)
-        value_label = QLabel(str(value))
-        value_label.setObjectName("muted")
-        header.addWidget(caption)
-        header.addStretch(1)
-        header.addWidget(value_label)
-        block.addLayout(header)
-
-        slider = QSlider(Qt.Orientation.Horizontal)
-        slider.setRange(minimum, maximum)
-        slider.setValue(value)
-        slider.valueChanged.connect(
-            lambda current, target=value_label: target.setText(str(current))
-        )
-        block.addWidget(slider)
-
-        return block
-
-    def _movement_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(13)
-
-        layout.addLayout(
-            self._section_header(
-                "Movimiento",
-                "Respuesta visual simple basada en la energía de la voz.",
-            )
-        )
-        layout.addWidget(self._separator())
-
-        layout.addLayout(self._slider_block("Rebote", 35))
-        layout.addLayout(self._slider_block("Inclinación", 20))
-        layout.addLayout(self._slider_block("Intensidad", 50))
-        layout.addLayout(self._slider_block("Suavizado", 65))
-
-        blink = QCheckBox("Parpadeo automático")
-        blink.setChecked(True)
-        layout.addWidget(blink)
-        layout.addStretch(1)
-        return page
 
     def _output_page(self) -> QWidget:
         page = QWidget()
