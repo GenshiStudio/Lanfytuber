@@ -317,7 +317,10 @@ class ClipOutliner(QTreeWidget):
             return
 
         if event.mimeData().hasFormat(self.MIME_FRAME_ID):
-            target_clip_id = self._clip_id_for_target(target_item)
+            target_clip_id = (
+                self._clip_id_for_target(target_item)
+                or self.selected_clip_id()
+            )
             if not target_clip_id:
                 event.ignore()
                 return
@@ -433,16 +436,24 @@ class ClipOutliner(QTreeWidget):
         source_index = source_parent.indexOfChild(source_item)
 
         self.blockSignals(True)
-        moved_item = source_parent.takeChild(source_index)
-        target_index = max(0, min(target_index, target_clip_item.childCount()))
-        target_clip_item.insertChild(target_index, moved_item)
-        target_clip_item.setExpanded(True)
-        self.setCurrentItem(moved_item)
-        self.scrollToItem(
-            moved_item,
-            QAbstractItemView.ScrollHint.EnsureVisible,
-        )
-        self.blockSignals(False)
+        try:
+            moved_item = source_parent.takeChild(source_index)
+            if moved_item is None:
+                return
+
+            target_index = max(
+                0,
+                min(target_index, target_clip_item.childCount()),
+            )
+            target_clip_item.insertChild(target_index, moved_item)
+            target_clip_item.setExpanded(True)
+            self.setCurrentItem(moved_item)
+            self.scrollToItem(
+                moved_item,
+                QAbstractItemView.ScrollHint.EnsureVisible,
+            )
+        finally:
+            self.blockSignals(False)
 
         self._emit_selection()
 
