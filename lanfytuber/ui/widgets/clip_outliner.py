@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -7,6 +8,8 @@ from PySide6.QtGui import QBrush, QColor, QDragEnterEvent, QDragMoveEvent, QDrop
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
+    QMenu,
+    QStyle,
     QTreeWidget,
     QTreeWidgetItem,
 )
@@ -20,9 +23,14 @@ class ClipOutliner(QTreeWidget):
     identitySelectionChanged = Signal(str, str)
     filesDropped = Signal(str, list)
     frameMoveRequested = Signal(str, str, int)
+    frameDurationEdited = Signal(str, int)
+    clipRenameRequested = Signal(str, str)
+    clipModeRequested = Signal(str, str)
+    deleteRequested = Signal()
 
     ROLE_TYPE = Qt.ItemDataRole.UserRole
     ROLE_ID = Qt.ItemDataRole.UserRole + 1
+    ROLE_MODE = Qt.ItemDataRole.UserRole + 2
 
     TYPE_CLIP = "clip"
     TYPE_FRAME = "frame"
@@ -47,12 +55,15 @@ class ClipOutliner(QTreeWidget):
         self.setColumnCount(2)
         self.setHeaderLabels(["Clip / imagen", "Tiempo"])
         self.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.header().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.ResizeToContents
+        )
 
         self.setRootIsDecorated(True)
         self.setIndentation(16)
         self.setUniformRowHeights(True)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.viewport().setAcceptDrops(True)
@@ -61,6 +72,7 @@ class ClipOutliner(QTreeWidget):
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
 
         self.itemSelectionChanged.connect(self._emit_selection)
+        self.itemChanged.connect(self._item_edited)
 
     def rebuild(
         self,
@@ -69,24 +81,29 @@ class ClipOutliner(QTreeWidget):
         selected_type: str = "",
         selected_id: str = "",
     ) -> None:
+        self.blockSignals(True)
         self.clear()
 
         selected_item: QTreeWidgetItem | None = None
+        folder_icon = self.style().standardIcon(QStyle.StandardPixmap.SP_DirIcon)
+        image_icon = self.style().standardIcon(QStyle.StandardPixmap.SP_FileIcon)
 
         for clip in project.clips:
-            label = f"📁  {clip.name}"
             mode_label = self.MODE_LABEL.get(clip.mode, "")
-            if mode_label:
-                label += f"   [{mode_label}]"
 
-            clip_item = QTreeWidgetItem([label, ""])
+            clip_item = QTreeWidgetItem([clip.name, mode_label])
+            clip_item.setIcon(0, folder_icon)
             clip_item.setData(0, self.ROLE_TYPE, self.TYPE_CLIP)
             clip_item.setData(0, self.ROLE_ID, clip.id)
+            clip_item.setData(0, self.ROLE_MODE, clip.mode)
             clip_item.setToolTip(0, clip.name)
+            clip_item.setFlags(clip_item.flags() | Qt.ItemFlag.ItemIsEditable)
 
-            color = self.MODE_COLOR.get(clip.mode, self.MODE_COLOR["none"])
-            clip_item.setBackground(0, color)
-            clip_item.setBackground(1, color)
+            brush = QBrush(
+                self.MODE_COLOR.get(clip.mode, self.MODE_COLOR["none"])
+            )
+            clip_item.setBackground(0, brush)
+            clip_item.setBackground(1, brush)
 
             self.addTopLevelItem(clip_item)
 
@@ -95,20 +112,36 @@ class ClipOutliner(QTreeWidget):
 
             for frame in clip.frames:
                 frame_item = QTreeWidgetItem(
-                    [f"🖼  {Path(frame.path).name}", f"{frame.duration_ms} ms"]
+                    [Path(frame.path).name, f"{frame.duration_ms} ms"]
                 )
+                frame_item.setIcon(0, image_icon)
                 frame_item.setData(0, self.ROLE_TYPE, self.TYPE_FRAME)
                 frame_item.setData(0, self.ROLE_ID, frame.id)
                 frame_item.setToolTip(0, frame.path)
+                frame_item.setToolTip(
+                    1,
+                    "Doble clic para editar la duración.",
+                )
+                frame_item.setFlags(
+                    frame_item.flags() | Qt.ItemFlag.ItemIsEditable
+                )
                 clip_item.addChild(frame_item)
 
-                if selected_type == self.TYPE_FRAME and selected_id == frame.id:
+                if (
+                    selected_type == self.TYPE_FRAME
+                    and selected_id == frame.id
+                ):
                     selected_item = frame_item
 
             clip_item.setExpanded(True)
 
         if selected_item is not None:
             self.setCurrentItem(selected_item)
+
+        self.blockSignals(False)
+
+        if selected_item is not None:
+            self._emit_selection()
 
     def selected_identity(self) -> tuple[str, str]:
         item = self.currentItem()
@@ -123,12 +156,86 @@ class ClipOutliner(QTreeWidget):
         item = self.currentItem()
         if item is None:
             return ""
+
         item_type = item.data(0, self.ROLE_TYPE)
         if item_type == self.TYPE_CLIP:
             return str(item.data(0, self.ROLE_ID) or "")
         if item_type == self.TYPE_FRAME and item.parent() is not None:
             return str(item.parent().data(0, self.ROLE_ID) or "")
         return ""
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        item = self.itemAt(event.position().toPoint())
+        if item is None:
+            super().mouseDoubleClickEvent(event)
+            return
+
+        column = self.columnAt(int(event.position().x()))
+        item_type = item.data(0, self.ROLE_TYPE)
+
+        if item_type == self.TYPE_CLIP and column == 0:
+            self.editItem(item, 0)
+            return
+
+        if item_type == self.TYPE_FRAME and column == 1:
+            self.editItem(item, 1)
+            return
+
+        super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Delete:
+            if self.currentItem() is not None:
+                self.deleteRequested.emit()
+                event.accept()
+                return
+
+        if event.key() == Qt.Key.Key_F2:
+            item = self.currentItem()
+            if item is not None:
+                item_type = item.data(0, self.ROLE_TYPE)
+                if item_type == self.TYPE_CLIP:
+                    self.editItem(item, 0)
+                elif item_type == self.TYPE_FRAME:
+                    self.editItem(item, 1)
+                event.accept()
+                return
+
+        super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event) -> None:
+        item = self.itemAt(event.pos())
+        if item is None:
+            return
+
+        item_type = item.data(0, self.ROLE_TYPE)
+        if item_type != self.TYPE_CLIP:
+            return
+
+        clip_id = str(item.data(0, self.ROLE_ID) or "")
+        current_mode = str(item.data(0, self.ROLE_MODE) or "none")
+
+        menu = QMenu(self)
+
+        rename_action = menu.addAction("Renombrar")
+        rename_action.triggered.connect(lambda: self.editItem(item, 0))
+
+        mode_menu = menu.addMenu("Modo")
+        for mode, label in (
+            ("none", "Sin modo"),
+            ("idle", "Idle"),
+            ("talk", "Talk"),
+        ):
+            action = mode_menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(mode == current_mode)
+            action.triggered.connect(
+                lambda checked=False, value=mode: self.clipModeRequested.emit(
+                    clip_id, value
+                )
+            )
+
+        menu.exec(event.globalPos())
 
     def startDrag(self, supported_actions) -> None:
         item = self.currentItem()
@@ -143,7 +250,10 @@ class ClipOutliner(QTreeWidget):
 
         if event.source() is self:
             item = self.currentItem()
-            if item is not None and item.data(0, self.ROLE_TYPE) == self.TYPE_FRAME:
+            if (
+                item is not None
+                and item.data(0, self.ROLE_TYPE) == self.TYPE_FRAME
+            ):
                 event.acceptProposedAction()
                 return
 
@@ -159,7 +269,10 @@ class ClipOutliner(QTreeWidget):
         target_item = self.itemAt(event.position().toPoint())
 
         if self._has_supported_urls(event):
-            clip_id = self._clip_id_for_target(target_item) or self.selected_clip_id()
+            clip_id = (
+                self._clip_id_for_target(target_item)
+                or self.selected_clip_id()
+            )
             if not clip_id:
                 event.ignore()
                 return
@@ -186,11 +299,35 @@ class ClipOutliner(QTreeWidget):
 
             frame_id = str(source_item.data(0, self.ROLE_ID) or "")
             target_index = self._target_frame_index(target_item)
-            self.frameMoveRequested.emit(frame_id, target_clip_id, target_index)
+            self.frameMoveRequested.emit(
+                frame_id,
+                target_clip_id,
+                target_index,
+            )
             event.acceptProposedAction()
             return
 
         event.ignore()
+
+    def _item_edited(self, item: QTreeWidgetItem, column: int) -> None:
+        item_type = item.data(0, self.ROLE_TYPE)
+        item_id = str(item.data(0, self.ROLE_ID) or "")
+        if not item_id:
+            return
+
+        if item_type == self.TYPE_CLIP and column == 0:
+            name = item.text(0).strip()
+            if name:
+                self.clipRenameRequested.emit(item_id, name)
+            return
+
+        if item_type == self.TYPE_FRAME and column == 1:
+            match = re.search(r"\d+", item.text(1))
+            if match:
+                self.frameDurationEdited.emit(
+                    item_id,
+                    int(match.group(0)),
+                )
 
     def _emit_selection(self) -> None:
         item_type, item_id = self.selected_identity()
@@ -230,6 +367,9 @@ class ClipOutliner(QTreeWidget):
             if not url.isLocalFile():
                 continue
             path = Path(url.toLocalFile())
-            if path.is_file() and path.suffix.lower() in self.SUPPORTED_SUFFIXES:
+            if (
+                path.is_file()
+                and path.suffix.lower() in self.SUPPORTED_SUFFIXES
+            ):
                 paths.append(str(path))
         return paths
