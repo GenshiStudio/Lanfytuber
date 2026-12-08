@@ -20,11 +20,57 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QMenu,
     QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTreeWidget,
     QTreeWidgetItem,
 )
 
 from ...core.character_project import CharacterProject
+
+
+class _ModeSelectionDelegate(QStyledItemDelegate):
+    """Paint selection with the clip mode color, independent of OS accent."""
+
+    COLORS = {
+        "idle": QColor("#a83a45"),
+        "talk": QColor("#318a52"),
+        "none": QColor("#46505b"),
+    }
+
+    def __init__(self, mode_role: int, parent=None) -> None:
+        super().__init__(parent)
+        self._mode_role = mode_role
+
+    def paint(self, painter, option, index) -> None:
+        if not (option.state & QStyle.StateFlag.State_Selected):
+            super().paint(painter, option, index)
+            return
+
+        mode_index = index.siblingAtColumn(0)
+        mode = str(mode_index.data(self._mode_role) or "none")
+        color = self.COLORS.get(mode, self.COLORS["none"])
+
+        painter.save()
+        painter.fillRect(option.rect, color)
+        painter.restore()
+
+        clean = QStyleOptionViewItem(option)
+        self.initStyleOption(clean, index)
+        clean.state &= ~QStyle.StateFlag.State_Selected
+        clean.backgroundBrush = QBrush(Qt.BrushStyle.NoBrush)
+        clean.palette.setColor(QPalette.ColorRole.Text, QColor("#ffffff"))
+
+        style = clean.widget.style() if clean.widget is not None else None
+        if style is not None:
+            style.drawControl(
+                QStyle.ControlElement.CE_ItemViewItem,
+                clean,
+                painter,
+                clean.widget,
+            )
+        else:
+            super().paint(painter, clean, index)
 
 
 class ClipOutliner(QTreeWidget):
@@ -88,6 +134,9 @@ class ClipOutliner(QTreeWidget):
         self._drop_highlight_item: QTreeWidgetItem | None = None
         self._drop_highlight_kind = ""
         self._drop_highlight_color = QColor("#79b8ff")
+        self.setItemDelegate(
+            _ModeSelectionDelegate(self.ROLE_MODE, self)
+        )
 
         self.itemSelectionChanged.connect(self._emit_selection)
         self.itemChanged.connect(self._item_edited)
@@ -109,7 +158,7 @@ class ClipOutliner(QTreeWidget):
         for clip in project.clips:
             mode_label = self.MODE_LABEL.get(clip.mode, "")
             clip_meta = (
-                f"{clip.cycles}×  {mode_label}" if mode_label else ""
+                f"{mode_label}  {clip.cycles}×" if mode_label else ""
             )
 
             clip_item = QTreeWidgetItem([clip.name, clip_meta])
@@ -406,7 +455,7 @@ class ClipOutliner(QTreeWidget):
                 self.blockSignals(True)
                 item.setText(
                     1,
-                    f"{previous}×  {label}" if label else "",
+                    f"{label}  {previous}×" if label else "",
                 )
                 self.blockSignals(False)
             return
@@ -514,21 +563,6 @@ class ClipOutliner(QTreeWidget):
         self._drop_highlight_item = None
         self._drop_highlight_kind = ""
         self.viewport().update()
-
-    def drawRow(self, painter, option, index) -> None:
-        if option.state & QStyle.StateFlag.State_Selected:
-            mode = str(index.data(self.ROLE_MODE) or "none")
-            color = {
-                "idle": QColor("#8a3039"),
-                "talk": QColor("#2f7f4d"),
-                "none": QColor("#46505b"),
-            }.get(mode, QColor("#46505b"))
-            option.palette.setBrush(QPalette.ColorRole.Highlight, color)
-            option.palette.setBrush(
-                QPalette.ColorRole.HighlightedText,
-                QColor("#ffffff"),
-            )
-        super().drawRow(painter, option, index)
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
