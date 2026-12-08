@@ -99,5 +99,57 @@ class CharacterProjectTests(unittest.TestCase):
             )
 
 
+    def test_load_moved_project_resolves_assets_from_parent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app_dir = root / "Lanfytuber"
+            asset_dir = root / "Genshify" / "assets"
+            app_dir.mkdir()
+            asset_dir.mkdir(parents=True)
+
+            image = asset_dir / "frame.png"
+            image.write_bytes(b"x")
+
+            payload = {
+                "format": CharacterProject.FORMAT,
+                "version": CharacterProject.VERSION,
+                "clip_selection": "random",
+                "clips": [
+                    {
+                        "id": "clip_test",
+                        "name": "Legacy moved",
+                        "mode": "idle",
+                        "cycles": 2,
+                        "frames": [
+                            {
+                                "id": "frame_test",
+                                "path": "Genshify/assets/frame.png",
+                                "duration_ms": 400,
+                            }
+                        ],
+                    }
+                ],
+            }
+
+            project_file = app_dir / "character.json"
+            project_file.write_text(
+                json.dumps(payload),
+                encoding="utf-8",
+            )
+
+            loaded = CharacterProject.load(project_file)
+            self.assertEqual(
+                Path(loaded.clips[0].frames[0].path),
+                image.resolve(),
+            )
+
+            saved = loaded.save(project_file)
+            saved_payload = json.loads(saved.read_text(encoding="utf-8"))
+            self.assertEqual(
+                saved_payload["clips"][0]["frames"][0]["path"],
+                "../Genshify/assets/frame.png",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
