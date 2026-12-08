@@ -99,6 +99,50 @@ class CharacterProjectTests(unittest.TestCase):
             )
 
 
+    def test_duplicate_clip_copies_content_with_new_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first_path = root / "a.png"
+            second_path = root / "b.png"
+            first_path.write_bytes(b"x")
+            second_path.write_bytes(b"x")
+
+            project = CharacterProject()
+            source = project.add_clip("Talk A")
+            project.set_clip_mode(source.id, "talk")
+            project.set_clip_cycles(source.id, 3)
+            first = project.add_frame(
+                source.id,
+                first_path,
+                duration_ms=120,
+            )
+            second = project.add_frame(
+                source.id,
+                second_path,
+                duration_ms=400,
+            )
+
+            duplicate = project.duplicate_clip(source.id)
+
+            self.assertEqual(project.clips[1].id, duplicate.id)
+            self.assertEqual(duplicate.name, "Talk A copia")
+            self.assertEqual(duplicate.mode, "talk")
+            self.assertEqual(duplicate.cycles, 3)
+            self.assertEqual(
+                [frame.path for frame in duplicate.frames],
+                [first.path, second.path],
+            )
+            self.assertEqual(
+                [frame.duration_ms for frame in duplicate.frames],
+                [120, 400],
+            )
+            self.assertNotEqual(duplicate.id, source.id)
+            self.assertNotEqual(
+                [frame.id for frame in duplicate.frames],
+                [first.id, second.id],
+            )
+
+
     def test_load_moved_project_resolves_assets_from_parent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
