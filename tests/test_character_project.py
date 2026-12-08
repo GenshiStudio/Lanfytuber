@@ -74,6 +74,43 @@ class CharacterProjectTests(unittest.TestCase):
                 ["1.png", "2.png", "3.png"],
             )
 
+    def test_reorder_root_clips_defines_sequential_pool_order(self) -> None:
+        project = CharacterProject()
+
+        idle_a = project.add_clip("Idle A")
+        talk_a = project.add_clip("Talk A")
+        idle_b = project.add_clip("Idle B")
+        talk_b = project.add_clip("Talk B")
+
+        project.set_clip_mode(idle_a.id, "idle")
+        project.set_clip_mode(talk_a.id, "talk")
+        project.set_clip_mode(idle_b.id, "idle")
+        project.set_clip_mode(talk_b.id, "talk")
+
+        final_index = project.move_clip(idle_b.id, 0)
+
+        self.assertEqual(final_index, 0)
+        self.assertEqual(
+            [clip.name for clip in project.clips],
+            ["Idle B", "Idle A", "Talk A", "Talk B"],
+        )
+        self.assertEqual(
+            [clip.name for clip in project.clips_for_mode("idle")],
+            ["Idle B", "Idle A"],
+        )
+
+        final_index = project.move_clip(idle_b.id, 4)
+
+        self.assertEqual(final_index, 3)
+        self.assertEqual(
+            [clip.name for clip in project.clips],
+            ["Idle A", "Talk A", "Talk B", "Idle B"],
+        )
+        self.assertEqual(
+            [clip.name for clip in project.clips_for_mode("idle")],
+            ["Idle A", "Idle B"],
+        )
+
     def test_move_frame_between_clips_returns_target_index(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
