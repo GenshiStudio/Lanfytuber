@@ -56,10 +56,42 @@ class CharacterProjectTests(unittest.TestCase):
             clip = project.add_clip()
             frames = [project.add_frame(clip.id, path) for path in paths]
 
-            project.move_frame(frames[2].id, clip.id, 0)
+            final_index = project.move_frame(frames[2].id, clip.id, 0)
+            self.assertEqual(final_index, 0)
             self.assertEqual(
                 [Path(frame.path).name for frame in clip.frames],
                 ["3.png", "1.png", "2.png"],
+            )
+
+            final_index = project.move_frame(frames[2].id, clip.id, 3)
+            self.assertEqual(final_index, 2)
+            self.assertEqual(
+                [Path(frame.path).name for frame in clip.frames],
+                ["1.png", "2.png", "3.png"],
+            )
+
+    def test_move_frame_between_clips_returns_target_index(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first_path = root / "a.png"
+            second_path = root / "b.png"
+            first_path.write_bytes(b"x")
+            second_path.write_bytes(b"x")
+
+            project = CharacterProject()
+            source = project.add_clip("Source")
+            target = project.add_clip("Target")
+
+            first = project.add_frame(source.id, first_path)
+            project.add_frame(target.id, second_path)
+
+            final_index = project.move_frame(first.id, target.id, 1)
+
+            self.assertEqual(final_index, 1)
+            self.assertEqual(len(source.frames), 0)
+            self.assertEqual(
+                [Path(frame.path).name for frame in target.frames],
+                ["b.png", "a.png"],
             )
 
 
