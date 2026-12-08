@@ -128,6 +128,9 @@ class AudioPage(QWidget):
     def set_automatic(self, enabled: bool) -> None:
         self.auto_checkbox.setChecked(bool(enabled))
 
+    def reapply_current_mode(self) -> None:
+        self.engine.request_current_mode()
+
     def _add_slider(
         self,
         parent_layout: QVBoxLayout,
