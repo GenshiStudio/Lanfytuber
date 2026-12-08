@@ -52,6 +52,28 @@ class CharacterProject:
     def remove_clip(self, clip_id: str) -> None:
         self.clips = [clip for clip in self.clips if clip.id != clip_id]
 
+    def duplicate_clip(self, clip_id: str) -> Clip:
+        source = self.clip(clip_id)
+        source_index = self.clips.index(source)
+
+        copy_clip = Clip(
+            id=self._new_id("clip"),
+            name=self._duplicate_clip_name(source.name),
+            mode=source.mode,
+            cycles=source.cycles,
+            frames=[
+                Frame(
+                    id=self._new_id("frame"),
+                    path=frame.path,
+                    duration_ms=frame.duration_ms,
+                )
+                for frame in source.frames
+            ],
+        )
+
+        self.clips.insert(source_index + 1, copy_clip)
+        return copy_clip
+
     def rename_clip(self, clip_id: str, name: str) -> None:
         clip = self.clip(clip_id)
         cleaned = name.strip()
@@ -368,6 +390,20 @@ class CharacterProject:
         # candidate exists. Missing files are reported separately and never
         # cause clips to be discarded.
         return candidates[0]
+
+    def _duplicate_clip_name(self, source_name: str) -> str:
+        used = {clip.name for clip in self.clips}
+        base = f"{source_name} copia"
+
+        if base not in used:
+            return base
+
+        index = 2
+        while True:
+            candidate = f"{base} {index}"
+            if candidate not in used:
+                return candidate
+            index += 1
 
     def _next_clip_name(self) -> str:
         used = {clip.name for clip in self.clips}
