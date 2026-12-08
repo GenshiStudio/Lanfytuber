@@ -32,6 +32,25 @@ class ModeController(QObject):
             self.stop()
             return False
 
+        return self.activate(mode, project, strategy)
+
+    def activate(
+        self,
+        mode: str,
+        project: CharacterProject,
+        strategy: str,
+    ) -> bool:
+        """Activate a mode idempotently; used by automatic audio control."""
+        if mode not in ("idle", "talk"):
+            return False
+
+        if (
+            self.active_mode == mode
+            and self._project is project
+            and self._pool()
+        ):
+            return True
+
         self.active_mode = mode
         self._project = project
         self.strategy = strategy
