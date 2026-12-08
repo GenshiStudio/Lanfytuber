@@ -281,6 +281,7 @@ class MovementPage(QWidget):
             "movement/enabled",
             bool(enabled),
         )
+        self._settings.sync()
         self.engine.set_master_enabled(enabled)
 
     def _profile_enabled_changed(
@@ -363,6 +364,7 @@ class MovementPage(QWidget):
             f"{prefix}/anchor",
             profile.anchor,
         )
+        self._settings.sync()
 
     def _load_profile(
         self,
