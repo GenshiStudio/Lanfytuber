@@ -59,8 +59,12 @@ python -m lanfytuber
 
 En Windows puedes iniciar Lanfytuber con doble clic en `Lanfytuber.bat` desde la raíz del repositorio. En el primer arranque, el launcher crea `.venv` e instala automáticamente las dependencias que falten; los siguientes arranques son directos.
 
-La versión actual incluye el **Movement Engine V0.6** sobre el Audio Engine: micrófonos y salidas WASAPI pueden controlar Idle/Talk, y los cambios reales de modo, clip e imagen disparan perfiles de movimiento independientes. Cada perfil guarda intensidad, rebote, squash, inclinación, suavizado y ancla; los impulsos se componen con límites globales y sólo mantienen un timer de ~30 FPS mientras existe movimiento activo.
+La versión actual incluye **Salida V0.7 para OBS** sobre el Audio y Movement Engine. Lanfytuber levanta un puente HTTP local en `127.0.0.1` que OBS puede cargar como Browser Source: el HTML usa fondo RGBA transparente, recibe cambios de estado mediante una conexión SSE persistente y reutiliza en RAM los PNG ya solicitados. No requiere plugin de OBS ni dependencias adicionales. Los cambios de modo, clip e imagen siguen usando los perfiles de movimiento independientes de V0.6.
 
+
+## OBS
+
+En **Salida**, inicia el puente OBS y copia la URL mostrada. En OBS agrega una fuente **Navegador / Browser Source**, pega la URL y usa la resolución recomendada. La página servida por Lanfytuber no dibuja fondo: únicamente el PNG actual y sus transformaciones.
 
 ## Estado
 
