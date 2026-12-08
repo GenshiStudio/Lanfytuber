@@ -87,7 +87,7 @@ class MainWindow(QMainWindow):
         self.nav_group.idClicked.connect(self._select_page)
         layout.addStretch(1)
 
-        version = QLabel("v0.3 · clip player")
+        version = QLabel("v0.4 · mode controller")
         version.setObjectName("muted")
         layout.addWidget(version)
 
