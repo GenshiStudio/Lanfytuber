@@ -116,6 +116,11 @@ class AudioEngine(QObject):
 
         if self.automatic and self.is_running:
             self._evaluate_gate(immediate=True)
+            self.modeRequested.emit(self._mode)
+
+    def request_current_mode(self) -> None:
+        if self.automatic and self.is_running:
+            self.modeRequested.emit(self._mode)
 
     def set_sensitivity(self, value: int) -> None:
         self.sensitivity = max(0, min(int(value), 100))
