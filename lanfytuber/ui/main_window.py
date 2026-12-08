@@ -274,45 +274,6 @@ class MainWindow(QMainWindow):
 
         return block
 
-    def _audio_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(13)
-
-        layout.addLayout(
-            self._section_header(
-                "Audio",
-                "Fuente y respuesta de voz. El medidor será sólo de configuración.",
-            )
-        )
-        layout.addWidget(self._separator())
-
-        layout.addWidget(QLabel("Fuente de audio"))
-        source = QComboBox()
-        source.addItem("Sin fuente seleccionada")
-        source.addItem("Micrófono")
-        source.addItem("Loopback del sistema")
-        source.addItem("Cable virtual")
-        layout.addWidget(source)
-
-        layout.addWidget(QLabel("Nivel"))
-        meter = QProgressBar()
-        meter.setRange(0, 100)
-        meter.setValue(0)
-        meter.setTextVisible(False)
-        layout.addWidget(meter)
-
-        layout.addLayout(self._slider_block("Sensibilidad", 50))
-        layout.addLayout(self._slider_block("Umbral", 35))
-        layout.addLayout(self._slider_block("Suavizado", 60))
-
-        gate = QCheckBox("Noise gate")
-        gate.setChecked(True)
-        layout.addWidget(gate)
-        layout.addStretch(1)
-        return page
-
     def _movement_page(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
