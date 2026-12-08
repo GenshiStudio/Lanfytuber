@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -33,7 +33,7 @@ class AudioPage(QWidget):
         self._build_ui()
 
         self.engine.levelChanged.connect(self._level_changed)
-        self.engine.modeRequested.connect(self.modeRequested)
+        self.engine.modeRequested.connect(self._mode_requested)
         self.engine.statusChanged.connect(self._status_changed)
         self._media_devices.audioInputsChanged.connect(
             self._reload_devices
@@ -148,10 +148,7 @@ class AudioPage(QWidget):
         header.addWidget(value_label)
         parent_layout.addLayout(header)
 
-        slider = QSlider()
-        slider.setOrientation(
-            __import__("PySide6.QtCore", fromlist=["Qt"]).Qt.Orientation.Horizontal
-        )
+        slider = QSlider(Qt.Orientation.Horizontal)
         slider.setRange(minimum, maximum)
         slider.setValue(value)
 
@@ -209,5 +206,6 @@ class AudioPage(QWidget):
         self.status_label.setText(text)
         self.statusChanged.emit(text)
 
-    def _mode_visual(self, mode: str) -> None:
+    def _mode_requested(self, mode: str) -> None:
         self.mode_label.setText(mode.upper())
+        self.modeRequested.emit(mode)
