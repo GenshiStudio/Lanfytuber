@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Signal
+from PySide6.QtCore import QSettings, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QMenu,
     QMessageBox,
+    QStyle,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -105,17 +108,35 @@ class CharacterPage(QWidget):
         self.mode_menu_button.setMenu(mode_menu)
 
         self.load_project_button = QToolButton()
-        self.load_project_button.setText("Abrir")
-        self.load_project_button.setToolTip("Cargar proyecto")
+        self.load_project_button.setIcon(
+            self.style().standardIcon(
+                QStyle.StandardPixmap.SP_DialogOpenButton
+            )
+        )
+        self.load_project_button.setIconSize(QSize(16, 16))
+        self.load_project_button.setToolTip("Abrir workflow")
+
+        self.save_as_project_button = QToolButton()
+        self.save_as_project_button.setIcon(
+            self._make_save_as_icon()
+        )
+        self.save_as_project_button.setIconSize(QSize(16, 16))
+        self.save_as_project_button.setToolTip("Guardar como…")
 
         self.save_project_button = QToolButton()
-        self.save_project_button.setText("Guardar")
-        self.save_project_button.setToolTip("Guardar proyecto")
+        self.save_project_button.setIcon(
+            self.style().standardIcon(
+                QStyle.StandardPixmap.SP_DialogSaveButton
+            )
+        )
+        self.save_project_button.setIconSize(QSize(16, 16))
+        self.save_project_button.setToolTip("Guardar")
 
         for button in (
             self.add_clip_button,
             self.add_images_button,
             self.load_project_button,
+            self.save_as_project_button,
             self.save_project_button,
         ):
             button.setProperty("outlinerTool", True)
@@ -131,6 +152,9 @@ class CharacterPage(QWidget):
         self.add_clip_button.clicked.connect(self._add_clip)
         self.add_images_button.clicked.connect(self._add_images)
         self.load_project_button.clicked.connect(self._load_project)
+        self.save_as_project_button.clicked.connect(
+            self._save_project_as
+        )
         self.save_project_button.clicked.connect(self._save_project)
 
         toolbar.addWidget(self.add_clip_button)
@@ -141,6 +165,7 @@ class CharacterPage(QWidget):
         toolbar.addWidget(self.mode_menu_button)
         toolbar.addStretch(1)
         toolbar.addWidget(self.load_project_button)
+        toolbar.addWidget(self.save_as_project_button)
         toolbar.addWidget(self.save_project_button)
         layout.addLayout(toolbar)
 
@@ -154,6 +179,9 @@ class CharacterPage(QWidget):
         )
         self.outliner.clipMoveRequested.connect(
             self._clip_move_requested
+        )
+        self.outliner.expansionChanged.connect(
+            self._persist_expanded_state
         )
         self.outliner.frameDurationEdited.connect(
             self._duration_changed
@@ -175,6 +203,22 @@ class CharacterPage(QWidget):
         )
 
         layout.addWidget(self.outliner, 1)
+
+    def _make_save_as_icon(self) -> QIcon:
+        base = self.style().standardIcon(
+            QStyle.StandardPixmap.SP_DialogSaveButton
+        )
+        pixmap = QPixmap(18, 18)
+        pixmap.fill(Qt.GlobalColor.transparent)
+
+        painter = QPainter(pixmap)
+        painter.drawPixmap(0, 1, base.pixmap(16, 16))
+        painter.setPen(QPen(QColor("#f0f2f5"), 2))
+        painter.drawLine(12, 11, 12, 17)
+        painter.drawLine(9, 14, 15, 14)
+        painter.end()
+
+        return QIcon(pixmap)
 
     def _add_clip(self) -> None:
         clip = self.project.add_clip()
@@ -466,31 +510,77 @@ class CharacterPage(QWidget):
         if not self.project.has_content():
             return
 
+        if not self.current_project_path:
+            self._save_project_as()
+            return
+
+        target = self._resolve_current_workflow_path()
+        if target is None:
+            self._save_project_as()
+            return
+
+        self._write_project(target)
+
+    def _save_project_as(self) -> None:
+        if not self.project.has_content():
+            return
+
         suggested = self.current_project_path or str(
             Path.cwd() / "lanfytuber_character.json"
         )
         path, _ = QFileDialog.getSaveFileName(
             self,
-            "Guardar proyecto de personaje",
+            "Guardar workflow como",
             suggested,
             "Proyecto Lanfytuber (*.json)",
         )
         if not path:
             return
 
+        self._write_project(Path(path))
+
+    def _write_project(self, target: Path) -> bool:
         try:
-            saved = self.project.save(path)
+            saved = self.project.save(target)
         except (CharacterProjectError, OSError) as exc:
             QMessageBox.critical(
                 self,
                 "No se pudo guardar",
                 str(exc),
             )
-            return
+            return False
 
         self.current_project_path = str(saved)
         self._remember_workflow(saved)
+        self._persist_expanded_state()
         self.statusChanged.emit(f"●  Guardado · {saved.name}")
+        return True
+
+    def _resolve_current_workflow_path(self) -> Path | None:
+        if not self.current_project_path:
+            return None
+
+        current = Path(self.current_project_path)
+        if current.is_file():
+            return current
+
+        fingerprint = str(
+            self._settings.value(
+                "workflow/last_fingerprint",
+                "",
+            )
+            or ""
+        )
+        renamed = self._find_renamed_workflow(
+            current.parent,
+            fingerprint,
+        )
+
+        if renamed is not None:
+            self.current_project_path = str(renamed)
+            return renamed
+
+        return None
 
     def _load_project(self) -> None:
         start_dir = (
@@ -561,13 +651,19 @@ class CharacterPage(QWidget):
                 )
             return False
 
+        resolved = Path(path).expanduser().resolve()
+        fingerprint = CharacterProject.file_fingerprint(resolved)
+        expanded_state = self._expansion_state_for_workflow(
+            resolved,
+            fingerprint,
+        )
+
         self._stop_mode_playback()
         self.clip_player.stop(emit_signal=False)
         self.project = project
-        resolved = Path(path).expanduser().resolve()
         self.current_project_path = str(resolved)
         self.previewCleared.emit()
-        self._refresh()
+        self._refresh(expanded_state=expanded_state)
         self._sync_mode_buttons()
         self._remember_workflow(resolved)
         self.projectLoaded.emit()
@@ -600,11 +696,75 @@ class CharacterPage(QWidget):
             fingerprint,
         )
         self._settings.sync()
+        self._persist_expanded_state()
 
     def _forget_workflow(self) -> None:
         self._settings.remove("workflow/last_path")
         self._settings.remove("workflow/last_fingerprint")
+        self._settings.remove("workflow/last_expansion")
         self._settings.sync()
+
+    def _persist_expanded_state(self) -> None:
+        if not self.current_project_path:
+            return
+
+        state = self.outliner.expanded_state()
+        self._settings.setValue(
+            "workflow/last_expansion",
+            json.dumps(state, separators=(",", ":")),
+        )
+        self._settings.sync()
+
+    def _expansion_state_for_workflow(
+        self,
+        path: Path,
+        fingerprint: str,
+    ) -> dict[str, bool]:
+        remembered_path = str(
+            self._settings.value("workflow/last_path", "") or ""
+        )
+        remembered_fingerprint = str(
+            self._settings.value(
+                "workflow/last_fingerprint",
+                "",
+            )
+            or ""
+        )
+
+        same_path = (
+            remembered_path
+            and Path(remembered_path) == path
+        )
+        same_identity = (
+            fingerprint
+            and fingerprint == remembered_fingerprint
+        )
+
+        if not same_path and not same_identity:
+            return {}
+
+        raw = str(
+            self._settings.value(
+                "workflow/last_expansion",
+                "",
+            )
+            or ""
+        )
+        if not raw:
+            return {}
+
+        try:
+            payload = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            return {}
+
+        if not isinstance(payload, dict):
+            return {}
+
+        return {
+            str(key): bool(value)
+            for key, value in payload.items()
+        }
 
     def _find_renamed_workflow(
         self,
@@ -632,15 +792,17 @@ class CharacterPage(QWidget):
         self,
         selected_type: str = "",
         selected_id: str = "",
+        expanded_state: dict[str, bool] | None = None,
     ) -> None:
         self.outliner.rebuild(
             self.project,
             selected_type=selected_type,
             selected_id=selected_id,
+            expanded_state=expanded_state,
         )
-        self.save_project_button.setEnabled(
-            self.project.has_content()
-        )
+        has_content = self.project.has_content()
+        self.save_project_button.setEnabled(has_content)
+        self.save_as_project_button.setEnabled(has_content)
         self.add_images_button.setEnabled(
             bool(self.outliner.selected_clip_id())
         )
