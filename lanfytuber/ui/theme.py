@@ -83,10 +83,35 @@ QPushButton[navButton="true"]:checked {
     font-weight: 600;
 }
 
+QToolButton[outlinerTool="true"] {
+    min-width: 0;
+    min-height: 22px;
+    padding: 1px 5px;
+    margin: 0;
+    background: transparent;
+    border: 0;
+    border-radius: 3px;
+    color: #b9c0c8;
+}
+
+QToolButton[outlinerTool="true"]:hover {
+    background: #2a2e34;
+    color: #ffffff;
+}
+
+QToolButton[outlinerTool="true"]:pressed {
+    background: #343941;
+}
+
+QToolButton[outlinerTool="true"]:disabled {
+    background: transparent;
+    color: #596069;
+}
+
 QLineEdit,
 QComboBox,
 QSpinBox {
-    min-height: 28px;
+    min-height: 24px;
     background: #181a1e;
     border: 1px solid #353a42;
     border-radius: 4px;
@@ -112,8 +137,8 @@ QTreeWidget {
 }
 
 QTreeWidget::item {
-    min-height: 28px;
-    padding: 2px 4px;
+    min-height: 24px;
+    padding: 1px 3px;
 }
 
 QTreeWidget::item:selected {
@@ -126,7 +151,7 @@ QHeaderView::section {
     color: #9ca3ad;
     border: 0;
     border-bottom: 1px solid #343941;
-    padding: 5px 6px;
+    padding: 3px 5px;
 }
 
 QSlider::groove:horizontal {
