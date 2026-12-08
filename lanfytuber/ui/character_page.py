@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSpinBox,
+    QToolButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -44,45 +45,64 @@ class CharacterPage(QWidget):
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-
-        title = QLabel("Personaje")
-        title.setObjectName("sectionTitle")
-        layout.addWidget(title)
-
-        subtitle = QLabel(
-            "Crea clips y arrastra imágenes dentro. Cada clip puede pertenecer "
-            "a Idle, Talk o quedar sin modo."
-        )
-        subtitle.setObjectName("sectionSubtitle")
-        subtitle.setWordWrap(True)
-        layout.addWidget(subtitle)
-
-        separator = QFrame()
-        separator.setObjectName("separator")
-        layout.addWidget(separator)
-
-        self.properties_stack = QStackedWidget()
-        self.properties_stack.setFixedHeight(94)
-        self.properties_stack.addWidget(self._empty_properties())
-        self.properties_stack.addWidget(self._clip_properties())
-        self.properties_stack.addWidget(self._frame_properties())
-        layout.addWidget(self.properties_stack)
+        layout.setSpacing(4)
 
         toolbar = QHBoxLayout()
-        self.add_clip_button = QPushButton("+ Clip")
-        self.add_images_button = QPushButton("+ Imágenes")
-        self.delete_button = QPushButton("Eliminar")
+        toolbar.setContentsMargins(0, 0, 0, 0)
+        toolbar.setSpacing(2)
+
+        self.add_clip_button = QToolButton()
+        self.add_clip_button.setText("+ Clip")
+        self.add_clip_button.setToolTip("Crear clip")
+
+        self.add_images_button = QToolButton()
+        self.add_images_button.setText("+ Img")
+        self.add_images_button.setToolTip("Agregar imágenes al clip seleccionado")
+
+        self.delete_button = QToolButton()
+        self.delete_button.setText("×")
+        self.delete_button.setToolTip("Eliminar selección")
+
+        self.load_project_button = QToolButton()
+        self.load_project_button.setText("Abrir")
+        self.load_project_button.setToolTip("Cargar proyecto")
+
+        self.save_project_button = QToolButton()
+        self.save_project_button.setText("Guardar")
+        self.save_project_button.setToolTip("Guardar proyecto")
+
+        for button in (
+            self.add_clip_button,
+            self.add_images_button,
+            self.delete_button,
+            self.load_project_button,
+            self.save_project_button,
+        ):
+            button.setProperty("outlinerTool", True)
+            button.setAutoRaise(True)
 
         self.add_clip_button.clicked.connect(self._add_clip)
         self.add_images_button.clicked.connect(self._add_images)
         self.delete_button.clicked.connect(self._delete_selected)
+        self.load_project_button.clicked.connect(self._load_project)
+        self.save_project_button.clicked.connect(self._save_project)
+
+        self.delete_button.setEnabled(False)
 
         toolbar.addWidget(self.add_clip_button)
         toolbar.addWidget(self.add_images_button)
-        toolbar.addStretch(1)
         toolbar.addWidget(self.delete_button)
+        toolbar.addStretch(1)
+        toolbar.addWidget(self.load_project_button)
+        toolbar.addWidget(self.save_project_button)
         layout.addLayout(toolbar)
+
+        self.properties_stack = QStackedWidget()
+        self.properties_stack.setFixedHeight(58)
+        self.properties_stack.addWidget(self._empty_properties())
+        self.properties_stack.addWidget(self._clip_properties())
+        self.properties_stack.addWidget(self._frame_properties())
+        layout.addWidget(self.properties_stack)
 
         self.outliner = ClipOutliner()
         self.outliner.identitySelectionChanged.connect(self._selection_changed)
@@ -90,83 +110,51 @@ class CharacterPage(QWidget):
         self.outliner.frameMoveRequested.connect(self._frame_move_requested)
         layout.addWidget(self.outliner, 1)
 
-        hint = QLabel(
-            "Los clips sólo existen en la raíz. Las imágenes sí pueden moverse "
-            "entre clips mediante drag & drop."
-        )
-        hint.setObjectName("muted")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-
-        separator2 = QFrame()
-        separator2.setObjectName("separator")
-        layout.addWidget(separator2)
-
-        project_row = QHBoxLayout()
-        self.load_project_button = QPushButton("Cargar proyecto")
-        self.save_project_button = QPushButton("Guardar")
-        self.load_project_button.clicked.connect(self._load_project)
-        self.save_project_button.clicked.connect(self._save_project)
-        project_row.addWidget(self.load_project_button)
-        project_row.addWidget(self.save_project_button)
-        layout.addLayout(project_row)
-
     def _empty_properties(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 2, 0, 2)
-        label = QLabel(
-            "Selecciona un clip para asignar modo o una imagen para ajustar su tiempo."
-        )
-        label.setObjectName("muted")
-        label.setWordWrap(True)
-        layout.addWidget(label)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.addStretch(1)
         return page
 
     def _clip_properties(self) -> QWidget:
         page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 2, 0, 2)
-        layout.setSpacing(5)
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
 
-        row1 = QHBoxLayout()
-        row1.addWidget(QLabel("Clip"))
         self.clip_name_edit = QLineEdit()
+        self.clip_name_edit.setPlaceholderText("Nombre del clip")
         self.clip_name_edit.editingFinished.connect(self._rename_selected_clip)
-        row1.addWidget(self.clip_name_edit, 1)
-        layout.addLayout(row1)
 
-        row2 = QHBoxLayout()
-        row2.addWidget(QLabel("Modo"))
         self.clip_mode_combo = QComboBox()
         self.clip_mode_combo.addItems(self.MODE_LABELS)
         self.clip_mode_combo.currentIndexChanged.connect(self._clip_mode_changed)
-        row2.addWidget(self.clip_mode_combo, 1)
-        layout.addLayout(row2)
+        self.clip_mode_combo.setFixedWidth(92)
 
+        layout.addWidget(self.clip_name_edit, 1)
+        layout.addWidget(self.clip_mode_combo)
         return page
 
     def _frame_properties(self) -> QWidget:
         page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 2, 0, 2)
-        layout.setSpacing(5)
+        layout = QHBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
 
         self.frame_name_label = QLabel("Imagen")
         self.frame_name_label.setObjectName("muted")
-        layout.addWidget(self.frame_name_label)
+        self.frame_name_label.setMinimumWidth(0)
 
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Duración"))
         self.frame_duration_spin = QSpinBox()
         self.frame_duration_spin.setRange(20, 10000)
         self.frame_duration_spin.setSingleStep(10)
         self.frame_duration_spin.setSuffix(" ms")
+        self.frame_duration_spin.setFixedWidth(92)
         self.frame_duration_spin.valueChanged.connect(self._duration_changed)
-        row.addWidget(self.frame_duration_spin, 1)
-        layout.addLayout(row)
 
+        layout.addWidget(self.frame_name_label, 1)
+        layout.addWidget(self.frame_duration_spin)
         return page
 
     def _add_clip(self) -> None:
