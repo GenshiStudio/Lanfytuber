@@ -212,7 +212,10 @@ class MovementEngine(QObject):
             )
 
             offset_y -= bounce
-            scale_x += squash * 0.62
+
+            # Squash is vertical-only. With Base anchoring this compresses
+            # the character from the top toward a fixed bottom edge instead
+            # of squeezing outward around the middle.
             scale_y -= squash
             rotation += tilt
 
@@ -235,7 +238,7 @@ class MovementEngine(QObject):
             )
             return
 
-        scale_x = max(0.88, min(scale_x, 1.16))
+        scale_x = 1.0
         scale_y = max(0.82, min(scale_y, 1.12))
         rotation = max(-12.0, min(rotation, 12.0))
         offset_y = max(-0.13, min(offset_y, 0.09))
