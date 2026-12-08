@@ -404,24 +404,115 @@ class ClipOutliner(QTreeWidget):
             return str(item.parent().data(0, self.ROLE_ID) or "")
         return ""
 
-    def _target_frame_index(self, item: QTreeWidgetItem | None) -> int:
+    def _frame_drop_target(
+        self,
+        pos: QPoint,
+    ) -> tuple[str, int, str]:
+        """Resolve model destination and matching visual marker."""
+        item = self.itemAt(pos)
         if item is None:
-            return 10**9
+            self._clear_drop_highlight()
+            return "", 0, ""
 
-        if item.data(0, self.ROLE_TYPE) == self.TYPE_CLIP:
-            return item.childCount()
+        item_type = item.data(0, self.ROLE_TYPE)
+
+        if item_type == self.TYPE_CLIP:
+            clip_id = str(item.data(0, self.ROLE_ID) or "")
+            self._set_drop_highlight(item, "on")
+            return clip_id, item.childCount(), "on"
+
+        if item_type != self.TYPE_FRAME or item.parent() is None:
+            self._clear_drop_highlight()
+            return "", 0, ""
 
         parent = item.parent()
-        if parent is None:
-            return 10**9
+        clip_id = str(parent.data(0, self.ROLE_ID) or "")
+        rect = self.visualItemRect(item)
 
-        index = parent.indexOfChild(item)
+        if pos.y() < rect.center().y():
+            index = parent.indexOfChild(item)
+            kind = "above"
+        else:
+            index = parent.indexOfChild(item) + 1
+            kind = "below"
+
+        self._set_drop_highlight(item, kind)
+        return clip_id, index, kind
+
+    def _update_external_drop_highlight(self, pos: QPoint) -> None:
+        item = self.itemAt(pos)
+        if item is None:
+            self._clear_drop_highlight()
+            return
+
+        item_type = item.data(0, self.ROLE_TYPE)
+        if item_type == self.TYPE_CLIP:
+            self._set_drop_highlight(item, "on")
+            return
+
+        if item_type == self.TYPE_FRAME and item.parent() is not None:
+            self._set_drop_highlight(item.parent(), "on")
+            return
+
+        self._clear_drop_highlight()
+
+    def _set_drop_highlight(
+        self,
+        item: QTreeWidgetItem,
+        kind: str,
+    ) -> None:
         if (
-            self.dropIndicatorPosition()
-            == QAbstractItemView.DropIndicatorPosition.BelowItem
+            self._drop_highlight_item is item
+            and self._drop_highlight_kind == kind
         ):
-            index += 1
-        return index
+            return
+
+        self._drop_highlight_item = item
+        self._drop_highlight_kind = kind
+        self.viewport().update()
+
+    def _clear_drop_highlight(self) -> None:
+        if self._drop_highlight_item is None and not self._drop_highlight_kind:
+            return
+
+        self._drop_highlight_item = None
+        self._drop_highlight_kind = ""
+        self.viewport().update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+
+        item = self._drop_highlight_item
+        kind = self._drop_highlight_kind
+        if item is None or not kind:
+            return
+
+        rect = self.visualItemRect(item)
+        if not rect.isValid():
+            return
+
+        painter = QPainter(self.viewport())
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+
+        if kind == "on":
+            fill = QColor(self._drop_highlight_color)
+            fill.setAlpha(48)
+            painter.fillRect(rect, fill)
+
+            pen = QPen(self._drop_highlight_color, 2)
+            painter.setPen(pen)
+            painter.drawRect(rect.adjusted(1, 1, -2, -2))
+            return
+
+        pen = QPen(self._drop_highlight_color, 3)
+        painter.setPen(pen)
+
+        y = rect.top() if kind == "above" else rect.bottom()
+        left = rect.left() + 2
+        right = self.viewport().width() - 3
+
+        painter.drawLine(left, y, right, y)
+        painter.drawLine(left, y - 3, left, y + 3)
 
     def apply_frame_move(
         self,
