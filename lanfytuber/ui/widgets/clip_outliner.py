@@ -88,7 +88,6 @@ class ClipOutliner(QTreeWidget):
     clipModeRequested = Signal(str, str)
     clipCyclesEdited = Signal(str, int)
     duplicateClipRequested = Signal(str)
-    expansionStateChanged = Signal(bool)
     deleteRequested = Signal()
 
     ROLE_TYPE = Qt.ItemDataRole.UserRole
@@ -126,7 +125,9 @@ class ClipOutliner(QTreeWidget):
         super().__init__(parent)
 
         self.setColumnCount(2)
-        self.setHeaderLabels(["Clip / imagen", "Tiempo"])
+        self.setHeaderLabels(["▾  Clip / imagen", "Tiempo"])
+        self.header().setSectionsClickable(True)
+        self.header().sectionClicked.connect(self._header_section_clicked)
         self.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.header().setSectionResizeMode(
             1, QHeaderView.ResizeMode.ResizeToContents
@@ -251,9 +252,7 @@ class ClipOutliner(QTreeWidget):
         if selected_item is not None:
             self._emit_selection()
 
-        self.expansionStateChanged.emit(
-            self.all_clips_expanded()
-        )
+        self._sync_expansion_header()
 
     def selected_identity(self) -> tuple[str, str]:
         item = self.currentItem()
@@ -606,13 +605,21 @@ class ClipOutliner(QTreeWidget):
         finally:
             self.blockSignals(False)
 
-        self.expansionStateChanged.emit(expanded)
+        self._sync_expansion_header()
         self.viewport().update()
 
     def toggle_all_clips_expanded(self) -> bool:
         expanded = not self.all_clips_expanded()
         self.set_all_clips_expanded(expanded)
         return expanded
+
+    def _header_section_clicked(self, section: int) -> None:
+        if section == 0:
+            self.toggle_all_clips_expanded()
+
+    def _sync_expansion_header(self) -> None:
+        marker = "▾" if self.all_clips_expanded() else "▸"
+        self.headerItem().setText(0, f"{marker}  Clip / imagen")
 
     def _remember_expanded_state(self) -> None:
         for index in range(self.topLevelItemCount()):
@@ -628,9 +635,7 @@ class ClipOutliner(QTreeWidget):
         if clip_id:
             self._expanded_state[clip_id] = item.isExpanded()
 
-        self.expansionStateChanged.emit(
-            self.all_clips_expanded()
-        )
+        self._sync_expansion_header()
 
     def _clip_id_for_target(self, item: QTreeWidgetItem | None) -> str:
         if item is None:
@@ -846,9 +851,7 @@ class ClipOutliner(QTreeWidget):
 
         self._remember_expanded_state()
         self.viewport().update()
-        self.expansionStateChanged.emit(
-            self.all_clips_expanded()
-        )
+        self._sync_expansion_header()
 
     def apply_frame_move(
         self,
