@@ -23,6 +23,8 @@ class CharacterProjectTests(unittest.TestCase):
             project = CharacterProject()
             idle = project.add_clip("Idle A")
             project.set_clip_mode(idle.id, "idle")
+            project.set_clip_cycles(idle.id, 3)
+            project.set_clip_selection("random")
             f1 = project.add_frame(idle.id, first, duration_ms=100)
             f2 = project.add_frame(idle.id, second, duration_ms=180)
 
@@ -39,6 +41,8 @@ class CharacterProjectTests(unittest.TestCase):
             loaded = CharacterProject.load(project_file)
             self.assertEqual(len(loaded.clips), 2)
             self.assertEqual(loaded.clips[0].mode, "idle")
+            self.assertEqual(loaded.clips[0].cycles, 3)
+            self.assertEqual(loaded.clip_selection, "random")
             self.assertEqual(loaded.clips[1].mode, "talk")
             self.assertEqual(loaded.clips[0].frames[0].duration_ms, 100)
             self.assertEqual(Path(loaded.clips[1].frames[0].path), second.resolve())
