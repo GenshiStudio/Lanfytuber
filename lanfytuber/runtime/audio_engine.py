@@ -39,6 +39,12 @@ class AudioEngine(QObject):
         self._release_timer.setSingleShot(True)
         self._release_timer.timeout.connect(self._commit_idle)
 
+        self._startup_guard_timer = QTimer(self)
+        self._startup_guard_timer.setSingleShot(True)
+        self._startup_guard_timer.timeout.connect(
+            self._finish_startup_guard
+        )
+
     @property
     def level(self) -> int:
         return self._level
@@ -82,6 +88,7 @@ class AudioEngine(QObject):
         self._level = 0
         self._mode = "idle"
 
+        self._startup_guard_timer.start(500)
         io_device.readyRead.connect(self._read_ready)
         self.levelChanged.emit(0)
         self.statusChanged.emit(
@@ -96,6 +103,7 @@ class AudioEngine(QObject):
     def stop(self) -> None:
         self._attack_timer.stop()
         self._release_timer.stop()
+        self._startup_guard_timer.stop()
 
         if self._source is not None:
             self._source.stop()
@@ -121,6 +129,13 @@ class AudioEngine(QObject):
     def request_current_mode(self) -> None:
         if self.automatic and self.is_running:
             self.modeRequested.emit(self._mode)
+
+    def _finish_startup_guard(self) -> None:
+        if not self.automatic or not self.is_running:
+            return
+
+        # Re-evaluate only after the input has had time to stabilize.
+        self._evaluate_gate(immediate=False)
 
     def set_sensitivity(self, value: int) -> None:
         self.sensitivity = max(0, min(int(value), 100))
@@ -180,6 +195,9 @@ class AudioEngine(QObject):
 
     def _evaluate_gate(self, *, immediate: bool) -> None:
         if not self.automatic or not self.is_running:
+            return
+
+        if self._startup_guard_timer.isActive():
             return
 
         high = self.threshold
