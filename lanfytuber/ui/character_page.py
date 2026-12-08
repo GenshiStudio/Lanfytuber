@@ -13,11 +13,12 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.character_project import CharacterProject, CharacterProjectError
+from ..runtime.clip_player import ClipPlayer
 from .widgets.clip_outliner import ClipOutliner
 
 
 class CharacterPage(QWidget):
-    """Clip-based character editor."""
+    """Clip-based character editor and preview playback controller."""
 
     previewRequested = Signal(str, str)
     previewCleared = Signal()
@@ -28,6 +29,9 @@ class CharacterPage(QWidget):
 
         self.project = CharacterProject()
         self.current_project_path = ""
+
+        self.clip_player = ClipPlayer(self)
+        self.clip_player.frameChanged.connect(self._player_frame_changed)
 
         self._build_ui()
         self._refresh()
@@ -156,6 +160,8 @@ class CharacterPage(QWidget):
         if not item_id:
             return
 
+        self.clip_player.stop(emit_signal=False)
+
         if item_type == ClipOutliner.TYPE_CLIP:
             self.project.remove_clip(item_id)
         elif item_type == ClipOutliner.TYPE_FRAME:
@@ -173,24 +179,47 @@ class CharacterPage(QWidget):
 
         if item_type == ClipOutliner.TYPE_CLIP:
             clip = self.project.clip(item_id)
+
             if clip.frames:
-                self.previewRequested.emit(
-                    clip.frames[0].path,
-                    f"{clip.name} · {self._mode_label(clip.mode)}",
+                self.clip_player.play(clip)
+                self.statusChanged.emit(
+                    f"●  Reproduciendo · {clip.name}"
                 )
             else:
+                self.clip_player.stop(emit_signal=False)
                 self.previewCleared.emit()
             return
 
         if item_type == ClipOutliner.TYPE_FRAME:
+            self.clip_player.stop(emit_signal=False)
+
             clip, frame = self.project.frame(item_id)
             self.previewRequested.emit(
                 frame.path,
                 f"{clip.name} · {frame.duration_ms} ms",
             )
+            self.statusChanged.emit("●  Preview pausado")
             return
 
+        self.clip_player.stop(emit_signal=False)
         self.previewCleared.emit()
+
+    def _player_frame_changed(
+        self,
+        path: str,
+        clip_name: str,
+        frame_index: int,
+        frame_count: int,
+        duration_ms: int,
+    ) -> None:
+        self.previewRequested.emit(
+            path,
+            (
+                f"{clip_name} · "
+                f"{frame_index + 1}/{frame_count} · "
+                f"{duration_ms} ms"
+            ),
+        )
 
     def _rename_clip(self, clip_id: str, name: str) -> None:
         try:
@@ -283,8 +312,10 @@ class CharacterPage(QWidget):
             )
             return
 
+        self.clip_player.stop(emit_signal=False)
         self.project = project
         self.current_project_path = str(Path(path).resolve())
+        self.previewCleared.emit()
         self._refresh()
 
         missing = self.project.missing_files()
@@ -314,11 +345,3 @@ class CharacterPage(QWidget):
         self.add_images_button.setEnabled(
             bool(self.outliner.selected_clip_id())
         )
-
-    @staticmethod
-    def _mode_label(mode: str) -> str:
-        if mode == "idle":
-            return "Idle"
-        if mode == "talk":
-            return "Talk"
-        return "Sin modo"
