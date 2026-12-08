@@ -25,6 +25,7 @@ class CharacterPage(QWidget):
     previewRequested = Signal(str, str)
     previewCleared = Signal()
     statusChanged = Signal(str)
+    manualOverrideRequested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -280,6 +281,7 @@ class CharacterPage(QWidget):
         self.previewCleared.emit()
 
     def _toggle_mode(self, mode: str) -> None:
+        self.manualOverrideRequested.emit()
         self.clip_player.stop(emit_signal=False)
 
         started = self.mode_controller.toggle(
@@ -296,6 +298,28 @@ class CharacterPage(QWidget):
                 )
             else:
                 self.statusChanged.emit("●  Preview pausado")
+
+    def apply_audio_mode(self, mode: str) -> None:
+        """Switch Idle/Talk from the audio gate without toggling a mode off."""
+        if mode not in ("idle", "talk"):
+            return
+
+        if self.mode_controller.active_mode == mode:
+            return
+
+        self.clip_player.stop(emit_signal=False)
+
+        started = self.mode_controller.toggle(
+            mode,
+            self.project,
+            self.project.clip_selection,
+        )
+        self._sync_mode_buttons()
+
+        if not started:
+            self.statusChanged.emit(
+                f"●  Sin clips {self._mode_label(mode)}"
+            )
 
     def _set_selection_mode(self, selection: str) -> None:
         try:
