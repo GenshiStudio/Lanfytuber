@@ -321,7 +321,10 @@ class MovementPage(QWidget):
         ]
         setattr(profile, key, int(value))
         self._commit_profile()
-        self.engine.preview(self._current_level)
+        self.engine.preview(
+            self._current_level,
+            key,
+        )
 
     def _anchor_changed(self, index: int) -> None:
         if self._loading_controls:
