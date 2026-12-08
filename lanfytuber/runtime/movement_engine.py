@@ -66,6 +66,7 @@ class MovementEngine(QObject):
             "clip": 1,
             "frame": -1,
         }
+        self._preview_component = ""
 
         self._timer = QTimer(self)
         self._timer.setInterval(33)
@@ -94,6 +95,8 @@ class MovementEngine(QObject):
         if not profile.enabled or profile.intensity <= 0:
             return
 
+        self._preview_component = ""
+
         self._direction[level] *= -1
         self._impulses[level] = _Impulse(
             level=level,
@@ -106,7 +109,11 @@ class MovementEngine(QObject):
 
         self._tick()
 
-    def preview(self, level: str) -> None:
+    def preview(
+        self,
+        level: str,
+        component: str = "",
+    ) -> None:
         """Show an immediately visible sample of one movement profile."""
         if not self.master_enabled or level not in self.LEVELS:
             return
@@ -115,6 +122,8 @@ class MovementEngine(QObject):
         if not profile.enabled or profile.intensity <= 0:
             self.reset()
             return
+
+        self._preview_component = component
 
         duration = self._duration_seconds(profile.smoothing)
 
@@ -136,6 +145,7 @@ class MovementEngine(QObject):
     def reset(self) -> None:
         self._timer.stop()
         self._impulses.clear()
+        self._preview_component = ""
         self.transformChanged.emit(
             1.0,
             1.0,
@@ -191,6 +201,16 @@ class MovementEngine(QObject):
             squash_amount = self._curve(profile.squash, 100, 0.78)
             tilt_amount = self._curve(profile.tilt, 10, 0.82)
 
+            if self._preview_component == "bounce":
+                squash_amount = 0.0
+                tilt_amount = 0.0
+            elif self._preview_component == "squash":
+                bounce_amount = 0.0
+                tilt_amount = 0.0
+            elif self._preview_component == "tilt":
+                bounce_amount = 0.0
+                squash_amount = 0.0
+
             bounce = (
                 bounce_amount
                 * 0.145
@@ -213,9 +233,10 @@ class MovementEngine(QObject):
 
             offset_y -= bounce
 
-            # Squash is vertical-only. With Base anchoring this compresses
-            # the character from the top toward a fixed bottom edge instead
-            # of squeezing outward around the middle.
+            # Squash/stretch uses the bottom-center pivot when Base is
+            # selected: the PNG widens in X and compresses toward its fixed
+            # lower edge, matching a bottom-pivot transform in Blender.
+            scale_x += squash * 0.62
             scale_y -= squash
             rotation += tilt
 
@@ -238,7 +259,7 @@ class MovementEngine(QObject):
             )
             return
 
-        scale_x = 1.0
+        scale_x = max(0.88, min(scale_x, 1.16))
         scale_y = max(0.82, min(scale_y, 1.12))
         rotation = max(-12.0, min(rotation, 12.0))
         offset_y = max(-0.13, min(offset_y, 0.09))
