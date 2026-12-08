@@ -185,6 +185,9 @@ class ClipOutliner(QTreeWidget):
             )
 
         if selected_item is not None:
+            parent = selected_item.parent()
+            if parent is not None and not parent.isExpanded():
+                selected_item = parent
             self.setCurrentItem(selected_item)
 
         self.blockSignals(False)
