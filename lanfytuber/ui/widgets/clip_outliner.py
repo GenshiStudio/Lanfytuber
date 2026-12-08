@@ -82,11 +82,13 @@ class ClipOutliner(QTreeWidget):
     identitySelectionChanged = Signal(str, str)
     filesDropped = Signal(str, list)
     frameMoveRequested = Signal(str, str, int)
+    clipMoveRequested = Signal(str, int)
     frameDurationEdited = Signal(str, int)
     clipRenameRequested = Signal(str, str)
     clipModeRequested = Signal(str, str)
     clipCyclesEdited = Signal(str, int)
     duplicateClipRequested = Signal(str)
+    expansionStateChanged = Signal(bool)
     deleteRequested = Signal()
 
     ROLE_TYPE = Qt.ItemDataRole.UserRole
@@ -118,6 +120,7 @@ class ClipOutliner(QTreeWidget):
 
     SUPPORTED_SUFFIXES = {".png", ".webp"}
     MIME_FRAME_ID = "application/x-lanfytuber-frame-id"
+    MIME_CLIP_ID = "application/x-lanfytuber-clip-id"
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -248,6 +251,10 @@ class ClipOutliner(QTreeWidget):
         if selected_item is not None:
             self._emit_selection()
 
+        self.expansionStateChanged.emit(
+            self.all_clips_expanded()
+        )
+
     def selected_identity(self) -> tuple[str, str]:
         item = self.currentItem()
         if item is None:
@@ -370,19 +377,27 @@ class ClipOutliner(QTreeWidget):
         menu.exec(event.globalPos())
 
     def startDrag(self, supported_actions) -> None:
-        """Start a model-owned drag without Qt removing the source item."""
+        """Start a model-owned drag without Qt mutating the tree."""
         item = self.currentItem()
-        if item is None or item.data(0, self.ROLE_TYPE) != self.TYPE_FRAME:
+        if item is None:
             return
 
-        frame_id = str(item.data(0, self.ROLE_ID) or "")
-        if not frame_id:
+        item_type = item.data(0, self.ROLE_TYPE)
+        item_id = str(item.data(0, self.ROLE_ID) or "")
+        if not item_id:
+            return
+
+        if item_type == self.TYPE_FRAME:
+            mime_type = self.MIME_FRAME_ID
+        elif item_type == self.TYPE_CLIP:
+            mime_type = self.MIME_CLIP_ID
+        else:
             return
 
         mime = QMimeData()
         mime.setData(
-            self.MIME_FRAME_ID,
-            QByteArray(frame_id.encode("utf-8")),
+            mime_type,
+            QByteArray(item_id.encode("utf-8")),
         )
 
         drag = QDrag(self)
@@ -392,8 +407,6 @@ class ClipOutliner(QTreeWidget):
         if not icon.isNull():
             drag.setPixmap(icon.pixmap(18, 18))
 
-        # We own the actual model move. Using our own QDrag prevents
-        # QAbstractItemView from deleting the source row after drop.
         drag.exec(Qt.DropAction.MoveAction)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
@@ -403,6 +416,13 @@ class ClipOutliner(QTreeWidget):
             self._update_external_drop_highlight(pos)
             event.acceptProposedAction()
             return
+
+        if event.mimeData().hasFormat(self.MIME_CLIP_ID):
+            target_index = self._clip_drop_target(pos)
+            if target_index >= 0:
+                event.setDropAction(Qt.DropAction.MoveAction)
+                event.accept()
+                return
 
         if event.mimeData().hasFormat(self.MIME_FRAME_ID):
             clip_id, _, _ = self._frame_drop_target(pos)
@@ -421,6 +441,13 @@ class ClipOutliner(QTreeWidget):
             self._update_external_drop_highlight(pos)
             event.acceptProposedAction()
             return
+
+        if event.mimeData().hasFormat(self.MIME_CLIP_ID):
+            target_index = self._clip_drop_target(pos)
+            if target_index >= 0:
+                event.setDropAction(Qt.DropAction.MoveAction)
+                event.accept()
+                return
 
         if event.mimeData().hasFormat(self.MIME_FRAME_ID):
             clip_id, _, _ = self._frame_drop_target(pos)
@@ -451,6 +478,34 @@ class ClipOutliner(QTreeWidget):
                 self.filesDropped.emit(clip_id, paths)
                 self._clear_drop_highlight()
                 event.acceptProposedAction()
+            return
+
+        if event.mimeData().hasFormat(self.MIME_CLIP_ID):
+            target_index = self._clip_drop_target(
+                event.position().toPoint()
+            )
+            if target_index < 0:
+                self._clear_drop_highlight()
+                event.ignore()
+                return
+
+            raw_id = bytes(
+                event.mimeData().data(self.MIME_CLIP_ID)
+            ).decode("utf-8", errors="ignore")
+            clip_id = raw_id.strip()
+            if not clip_id:
+                self._clear_drop_highlight()
+                event.ignore()
+                return
+
+            self.clipMoveRequested.emit(
+                clip_id,
+                target_index,
+            )
+
+            self._clear_drop_highlight()
+            event.setDropAction(Qt.DropAction.MoveAction)
+            event.accept()
             return
 
         if event.mimeData().hasFormat(self.MIME_FRAME_ID):
@@ -531,6 +586,34 @@ class ClipOutliner(QTreeWidget):
         item_type, item_id = self.selected_identity()
         self.identitySelectionChanged.emit(item_type, item_id)
 
+    def all_clips_expanded(self) -> bool:
+        if self.topLevelItemCount() == 0:
+            return False
+        return all(
+            self.topLevelItem(index).isExpanded()
+            for index in range(self.topLevelItemCount())
+        )
+
+    def set_all_clips_expanded(self, expanded: bool) -> None:
+        self.blockSignals(True)
+        try:
+            for index in range(self.topLevelItemCount()):
+                item = self.topLevelItem(index)
+                clip_id = str(item.data(0, self.ROLE_ID) or "")
+                item.setExpanded(expanded)
+                if clip_id:
+                    self._expanded_state[clip_id] = expanded
+        finally:
+            self.blockSignals(False)
+
+        self.expansionStateChanged.emit(expanded)
+        self.viewport().update()
+
+    def toggle_all_clips_expanded(self) -> bool:
+        expanded = not self.all_clips_expanded()
+        self.set_all_clips_expanded(expanded)
+        return expanded
+
     def _remember_expanded_state(self) -> None:
         for index in range(self.topLevelItemCount()):
             item = self.topLevelItem(index)
@@ -545,6 +628,10 @@ class ClipOutliner(QTreeWidget):
         if clip_id:
             self._expanded_state[clip_id] = item.isExpanded()
 
+        self.expansionStateChanged.emit(
+            self.all_clips_expanded()
+        )
+
     def _clip_id_for_target(self, item: QTreeWidgetItem | None) -> str:
         if item is None:
             return ""
@@ -555,6 +642,61 @@ class ClipOutliner(QTreeWidget):
         if item_type == self.TYPE_FRAME and item.parent() is not None:
             return str(item.parent().data(0, self.ROLE_ID) or "")
         return ""
+
+    def _clip_drop_target(self, pos: QPoint) -> int:
+        """Resolve a root-only clip insertion point and draw its marker."""
+        item = self.itemAt(pos)
+
+        if item is None:
+            count = self.topLevelItemCount()
+            if count == 0:
+                self._clear_drop_highlight()
+                return -1
+
+            last_clip = self.topLevelItem(count - 1)
+            anchor = self._last_visible_item(last_clip)
+            rect = self.visualItemRect(anchor)
+
+            if pos.y() >= rect.bottom():
+                self._set_drop_highlight(anchor, "below")
+                return count
+
+            self._clear_drop_highlight()
+            return -1
+
+        if item.data(0, self.ROLE_TYPE) == self.TYPE_FRAME:
+            clip_item = item.parent()
+            if clip_item is None:
+                self._clear_drop_highlight()
+                return -1
+
+            root_index = self.indexOfTopLevelItem(clip_item)
+            anchor = self._last_visible_item(clip_item)
+            self._set_drop_highlight(anchor, "below")
+            return root_index + 1
+
+        if item.data(0, self.ROLE_TYPE) != self.TYPE_CLIP:
+            self._clear_drop_highlight()
+            return -1
+
+        root_index = self.indexOfTopLevelItem(item)
+        rect = self.visualItemRect(item)
+
+        if pos.y() < rect.center().y():
+            self._set_drop_highlight(item, "above")
+            return root_index
+
+        anchor = self._last_visible_item(item)
+        self._set_drop_highlight(anchor, "below")
+        return root_index + 1
+
+    @staticmethod
+    def _last_visible_item(
+        clip_item: QTreeWidgetItem,
+    ) -> QTreeWidgetItem:
+        if clip_item.isExpanded() and clip_item.childCount() > 0:
+            return clip_item.child(clip_item.childCount() - 1)
+        return clip_item
 
     def _frame_drop_target(
         self,
@@ -665,6 +807,48 @@ class ClipOutliner(QTreeWidget):
 
         painter.drawLine(left, y, right, y)
         painter.drawLine(left, y - 3, left, y + 3)
+
+    def apply_clip_move(
+        self,
+        clip_id: str,
+        target_index: int,
+    ) -> None:
+        """Mirror a root clip reorder without rebuilding the tree."""
+        source_index = -1
+
+        for index in range(self.topLevelItemCount()):
+            item = self.topLevelItem(index)
+            if str(item.data(0, self.ROLE_ID) or "") == clip_id:
+                source_index = index
+                break
+
+        if source_index < 0:
+            return
+
+        self.blockSignals(True)
+        try:
+            moved_item = self.takeTopLevelItem(source_index)
+            if moved_item is None:
+                return
+
+            target_index = max(
+                0,
+                min(target_index, self.topLevelItemCount()),
+            )
+            self.insertTopLevelItem(target_index, moved_item)
+            self.setCurrentItem(moved_item)
+            self.scrollToItem(
+                moved_item,
+                QAbstractItemView.ScrollHint.EnsureVisible,
+            )
+        finally:
+            self.blockSignals(False)
+
+        self._remember_expanded_state()
+        self._emit_selection()
+        self.expansionStateChanged.emit(
+            self.all_clips_expanded()
+        )
 
     def apply_frame_move(
         self,
