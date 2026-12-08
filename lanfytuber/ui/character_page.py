@@ -251,12 +251,16 @@ class CharacterPage(QWidget):
         target_clip_id: str,
         target_index: int,
     ) -> None:
-        self.project.move_frame(
+        final_index = self.project.move_frame(
             frame_id,
             target_clip_id,
             target_index,
         )
-        self._refresh(ClipOutliner.TYPE_FRAME, frame_id)
+        self.outliner.apply_frame_move(
+            frame_id,
+            target_clip_id,
+            final_index,
+        )
 
     def _save_project(self) -> None:
         if not self.project.has_content():
