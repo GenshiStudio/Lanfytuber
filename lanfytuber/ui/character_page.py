@@ -85,7 +85,7 @@ class CharacterPage(QWidget):
         layout.addLayout(toolbar)
 
         self.outliner = ClipOutliner()
-        self.outliner.selectionChanged.connect(self._selection_changed)
+        self.outliner.identitySelectionChanged.connect(self._selection_changed)
         self.outliner.filesDropped.connect(self._files_dropped)
         self.outliner.frameMoveRequested.connect(self._frame_move_requested)
         layout.addWidget(self.outliner, 1)
