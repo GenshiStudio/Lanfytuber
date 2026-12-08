@@ -24,6 +24,7 @@ class Clip:
     id: str
     name: str
     mode: str = "none"
+    cycles: int = 1
     frames: list[Frame] = field(default_factory=list)
 
 
@@ -35,8 +36,10 @@ class CharacterProject:
     VERSION: ClassVar[int] = 2
     SUPPORTED_SUFFIXES: ClassVar[set[str]] = {".png", ".webp"}
     MODES: ClassVar[tuple[str, ...]] = ("none", "idle", "talk")
+    SELECTION_MODES: ClassVar[tuple[str, ...]] = ("sequential", "random")
 
     clips: list[Clip] = field(default_factory=list)
+    clip_selection: str = "sequential"
 
     def add_clip(self, name: str | None = None) -> Clip:
         clip = Clip(
@@ -60,6 +63,21 @@ class CharacterProject:
         if mode not in self.MODES:
             raise CharacterProjectError(f"Modo desconocido: {mode!r}")
         self.clip(clip_id).mode = mode
+
+    def set_clip_cycles(self, clip_id: str, cycles: int) -> None:
+        value = int(cycles)
+        if not 1 <= value <= 999:
+            raise CharacterProjectError(
+                "Los ciclos deben estar entre 1 y 999."
+            )
+        self.clip(clip_id).cycles = value
+
+    def set_clip_selection(self, selection: str) -> None:
+        if selection not in self.SELECTION_MODES:
+            raise CharacterProjectError(
+                f"Selección de clips desconocida: {selection!r}"
+            )
+        self.clip_selection = selection
 
     def add_frame(
         self,
@@ -119,6 +137,15 @@ class CharacterProject:
                     return clip, frame
         raise CharacterProjectError(f"No existe el frame {frame_id!r}.")
 
+    def clips_for_mode(self, mode: str) -> list[Clip]:
+        if mode not in self.MODES:
+            raise CharacterProjectError(f"Modo desconocido: {mode!r}")
+        return [
+            clip
+            for clip in self.clips
+            if clip.mode == mode and clip.frames
+        ]
+
     def has_content(self) -> bool:
         return bool(self.clips)
 
@@ -141,11 +168,13 @@ class CharacterProject:
         payload = {
             "format": self.FORMAT,
             "version": self.VERSION,
+            "clip_selection": self.clip_selection,
             "clips": [
                 {
                     "id": clip.id,
                     "name": clip.name,
                     "mode": clip.mode,
+                    "cycles": clip.cycles,
                     "frames": [
                         {
                             "id": frame.id,
@@ -195,7 +224,11 @@ class CharacterProject:
                 "El proyecto no contiene una lista de clips válida."
             )
 
-        project = cls()
+        selection = str(payload.get("clip_selection", "sequential"))
+        if selection not in cls.SELECTION_MODES:
+            selection = "sequential"
+
+        project = cls(clip_selection=selection)
         for raw_clip in raw_clips:
             if not isinstance(raw_clip, dict):
                 raise CharacterProjectError("Hay un clip inválido en el proyecto.")
@@ -204,10 +237,17 @@ class CharacterProject:
             if mode not in cls.MODES:
                 mode = "none"
 
+            try:
+                cycles = int(raw_clip.get("cycles", 1))
+            except (TypeError, ValueError):
+                cycles = 1
+            cycles = max(1, min(cycles, 999))
+
             clip = Clip(
                 id=str(raw_clip.get("id") or cls._new_id("clip")),
                 name=str(raw_clip.get("name") or "Clip"),
                 mode=mode,
+                cycles=cycles,
             )
 
             raw_frames = raw_clip.get("frames", [])
