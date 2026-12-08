@@ -17,7 +17,7 @@ from ..runtime.audio_engine import AudioEngine
 
 
 class AudioPage(QWidget):
-    """Audio input configuration and live voice gate controls."""
+    """Audio source configuration and live Idle/Talk gate controls."""
 
     levelChanged = Signal(int)
     modeRequested = Signal(str)
@@ -29,32 +29,62 @@ class AudioPage(QWidget):
         self.engine = AudioEngine(self)
         self._settings = QSettings()
         self._migrate_settings()
+
         self._media_devices = QMediaDevices(self)
-        self._devices = []
+        self._sources: list[dict] = []
+        self._active_source_key = ""
 
         self._build_ui()
 
         self.engine.levelChanged.connect(self._level_changed)
         self.engine.modeRequested.connect(self._mode_requested)
         self.engine.statusChanged.connect(self._status_changed)
+
         self._media_devices.audioInputsChanged.connect(
+            self._reload_devices
+        )
+        self._media_devices.audioOutputsChanged.connect(
             self._reload_devices
         )
 
         self._reload_devices()
 
     def _migrate_settings(self) -> None:
-        """Repair preferences written by pre-sync V0.5 builds."""
+        """Repair old audio preferences and migrate input-only selection."""
         version = int(
             self._settings.value("audio/settings_version", 0) or 0
         )
 
         if version < 2:
-            # Older builds could persist automatic=False just by clicking
-            # the red/green manual preview buttons. That stale value leaves
-            # the audio meter alive but disconnects Idle/Talk switching.
             self._settings.setValue("audio/automatic", True)
-            self._settings.setValue("audio/settings_version", 2)
+
+        if version < 3:
+            legacy_id = str(
+                self._settings.value("audio/input_id", "") or ""
+            )
+            legacy_description = str(
+                self._settings.value(
+                    "audio/input_description",
+                    "",
+                )
+                or ""
+            )
+
+            if legacy_id:
+                self._settings.setValue(
+                    "audio/source_kind",
+                    "input",
+                )
+                self._settings.setValue(
+                    "audio/source_key",
+                    f"input:{legacy_id}",
+                )
+                self._settings.setValue(
+                    "audio/source_description",
+                    legacy_description,
+                )
+
+            self._settings.setValue("audio/settings_version", 3)
             self._settings.sync()
 
     def _build_ui(self) -> None:
@@ -66,14 +96,21 @@ class AudioPage(QWidget):
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
 
-        self.auto_checkbox = QCheckBox("Control automático Idle / Talk")
-        auto_enabled = self._setting_bool("audio/automatic", True)
+        self.auto_checkbox = QCheckBox(
+            "Control automático Idle / Talk"
+        )
+        auto_enabled = self._setting_bool(
+            "audio/automatic",
+            True,
+        )
         self.auto_checkbox.setChecked(auto_enabled)
         self.engine.set_automatic(auto_enabled)
-        self.auto_checkbox.toggled.connect(self._automatic_changed)
+        self.auto_checkbox.toggled.connect(
+            self._automatic_changed
+        )
         layout.addWidget(self.auto_checkbox)
 
-        layout.addWidget(QLabel("Entrada"))
+        layout.addWidget(QLabel("Fuente"))
         self.source_combo = QComboBox()
         self.source_combo.currentIndexChanged.connect(
             self._source_changed
@@ -99,7 +136,12 @@ class AudioPage(QWidget):
             "Sensibilidad",
             0,
             100,
-            int(self._settings.value("audio/sensitivity", 59)),
+            int(
+                self._settings.value(
+                    "audio/sensitivity",
+                    59,
+                )
+            ),
             self._sensitivity_changed,
         )
         self.threshold_slider = self._add_slider(
@@ -107,7 +149,12 @@ class AudioPage(QWidget):
             "Umbral",
             1,
             99,
-            int(self._settings.value("audio/threshold", 9)),
+            int(
+                self._settings.value(
+                    "audio/threshold",
+                    9,
+                )
+            ),
             self._threshold_changed,
         )
         self.hysteresis_slider = self._add_slider(
@@ -115,7 +162,12 @@ class AudioPage(QWidget):
             "Histeresis",
             0,
             40,
-            int(self._settings.value("audio/hysteresis", 5)),
+            int(
+                self._settings.value(
+                    "audio/hysteresis",
+                    5,
+                )
+            ),
             self._hysteresis_changed,
         )
         self.attack_slider = self._add_slider(
@@ -123,7 +175,12 @@ class AudioPage(QWidget):
             "Ataque",
             0,
             500,
-            int(self._settings.value("audio/attack_ms", 30)),
+            int(
+                self._settings.value(
+                    "audio/attack_ms",
+                    30,
+                )
+            ),
             self._attack_changed,
             suffix=" ms",
         )
@@ -132,12 +189,17 @@ class AudioPage(QWidget):
             "Release",
             0,
             1000,
-            int(self._settings.value("audio/release_ms", 180)),
+            int(
+                self._settings.value(
+                    "audio/release_ms",
+                    180,
+                )
+            ),
             self._release_changed,
             suffix=" ms",
         )
 
-        self.status_label = QLabel("Sin entrada seleccionada")
+        self.status_label = QLabel("Sin fuente seleccionada")
         self.status_label.setObjectName("muted")
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
@@ -183,38 +245,94 @@ class AudioPage(QWidget):
         return slider
 
     def _reload_devices(self) -> None:
-        current_id = self.source_combo.currentData()
-        saved_id = str(self._settings.value("audio/input_id", "") or "")
-        saved_description = str(
-            self._settings.value("audio/input_description", "") or ""
+        current_key = self.source_combo.currentData()
+        saved_key = str(
+            self._settings.value("audio/source_key", "") or ""
         )
-        self._devices = list(QMediaDevices.audioInputs())
+        saved_kind = str(
+            self._settings.value("audio/source_kind", "") or ""
+        )
+        saved_description = str(
+            self._settings.value(
+                "audio/source_description",
+                "",
+            )
+            or ""
+        )
+
+        sources: list[dict] = []
+
+        for device in QMediaDevices.audioInputs():
+            device_id = bytes(device.id()).hex()
+            description = device.description()
+            key = f"input:{device_id}"
+
+            label = f"🎙 Mic · {description}"
+            if device.isDefault():
+                label += " · predeterminado"
+
+            sources.append(
+                {
+                    "kind": "input",
+                    "key": key,
+                    "description": description,
+                    "label": label,
+                    "device": device,
+                }
+            )
+
+        for info in self.engine.loopback_devices():
+            description = str(
+                info.get("display_name")
+                or info.get("name")
+                or "Salida"
+            )
+            key = self._loopback_key(info)
+
+            label = f"🔊 Salida · {description}"
+            if info.get("is_default"):
+                label += " · predeterminada"
+
+            sources.append(
+                {
+                    "kind": "loopback",
+                    "key": key,
+                    "description": description,
+                    "label": label,
+                    "device": info,
+                }
+            )
+
+        self._sources = sources
 
         self.source_combo.blockSignals(True)
         self.source_combo.clear()
-        self.source_combo.addItem("Sin entrada", None)
+        self.source_combo.addItem("Sin fuente", None)
 
         selected_index = 0
-        for index, device in enumerate(self._devices, start=1):
-            device_id = bytes(device.id())
-            device_hex = device_id.hex()
-            description = device.description()
-            label = description
-            if device.isDefault():
-                label += " · predeterminado"
-            self.source_combo.addItem(label, device_id)
 
-            if current_id is not None and device_id == current_id:
+        for index, source in enumerate(sources, start=1):
+            self.source_combo.addItem(
+                source["label"],
+                source["key"],
+            )
+
+            key = source["key"]
+            kind = source["kind"]
+            description = source["description"]
+
+            if current_key is not None and key == current_key:
                 selected_index = index
             elif (
-                current_id is None
-                and saved_id
-                and device_hex == saved_id
+                current_key is None
+                and saved_key
+                and key == saved_key
             ):
                 selected_index = index
             elif (
-                current_id is None
-                and not saved_id
+                current_key is None
+                and not saved_key
+                and saved_kind == kind
                 and saved_description
                 and description == saved_description
             ):
@@ -223,60 +341,112 @@ class AudioPage(QWidget):
         self.source_combo.setCurrentIndex(selected_index)
         self.source_combo.blockSignals(False)
 
-        if selected_index > 0 and not self.engine.is_running:
-            self._source_changed(selected_index)
-        elif selected_index == 0 and self.engine.is_running:
+        if selected_index > 0:
+            selected_key = str(
+                self.source_combo.itemData(selected_index)
+                or ""
+            )
+            if (
+                not self.engine.is_running
+                or selected_key != self._active_source_key
+            ):
+                self._source_changed(selected_index)
+        elif self.engine.is_running:
             self.engine.stop()
-            self.status_label.setText("Entrada desconectada")
+            self._active_source_key = ""
+            self.status_label.setText("Fuente desconectada")
 
     def _source_changed(self, index: int) -> None:
         if index <= 0:
-            self._settings.remove("audio/input_id")
-            self._settings.remove("audio/input_description")
+            self._settings.remove("audio/source_kind")
+            self._settings.remove("audio/source_key")
+            self._settings.remove(
+                "audio/source_description"
+            )
+            self._settings.sync()
+
             self.engine.stop()
-            self.status_label.setText("Sin entrada seleccionada")
+            self._active_source_key = ""
+            self.status_label.setText(
+                "Sin fuente seleccionada"
+            )
             return
 
-        device_index = index - 1
-        if device_index >= len(self._devices):
+        source_index = index - 1
+        if source_index >= len(self._sources):
             return
 
-        device = self._devices[device_index]
+        source = self._sources[source_index]
+        kind = str(source["kind"])
+        key = str(source["key"])
+        description = str(source["description"])
+
+        self._settings.setValue("audio/source_kind", kind)
+        self._settings.setValue("audio/source_key", key)
         self._settings.setValue(
-            "audio/input_id",
-            bytes(device.id()).hex(),
+            "audio/source_description",
+            description,
         )
-        self._settings.setValue(
-            "audio/input_description",
-            device.description(),
-        )
-        self.engine.start(device)
+        self._settings.sync()
+
+        if kind == "loopback":
+            started = self.engine.start_loopback(
+                source["device"]
+            )
+        else:
+            started = self.engine.start_input(
+                source["device"]
+            )
+
+        self._active_source_key = key if started else ""
 
     def _automatic_changed(self, enabled: bool) -> None:
-        self._settings.setValue("audio/automatic", bool(enabled))
+        self._settings.setValue(
+            "audio/automatic",
+            bool(enabled),
+        )
         self.engine.set_automatic(enabled)
 
     def _sensitivity_changed(self, value: int) -> None:
-        self._settings.setValue("audio/sensitivity", int(value))
+        self._settings.setValue(
+            "audio/sensitivity",
+            int(value),
+        )
         self.engine.set_sensitivity(value)
 
     def _threshold_changed(self, value: int) -> None:
-        self._settings.setValue("audio/threshold", int(value))
+        self._settings.setValue(
+            "audio/threshold",
+            int(value),
+        )
         self.engine.set_threshold(value)
 
     def _hysteresis_changed(self, value: int) -> None:
-        self._settings.setValue("audio/hysteresis", int(value))
+        self._settings.setValue(
+            "audio/hysteresis",
+            int(value),
+        )
         self.engine.set_hysteresis(value)
 
     def _attack_changed(self, value: int) -> None:
-        self._settings.setValue("audio/attack_ms", int(value))
+        self._settings.setValue(
+            "audio/attack_ms",
+            int(value),
+        )
         self.engine.set_attack_ms(value)
 
     def _release_changed(self, value: int) -> None:
-        self._settings.setValue("audio/release_ms", int(value))
+        self._settings.setValue(
+            "audio/release_ms",
+            int(value),
+        )
         self.engine.set_release_ms(value)
 
-    def _setting_bool(self, key: str, default: bool) -> bool:
+    def _setting_bool(
+        self,
+        key: str,
+        default: bool,
+    ) -> bool:
         value = self._settings.value(key, default)
 
         if isinstance(value, bool):
@@ -301,3 +471,10 @@ class AudioPage(QWidget):
     def _mode_requested(self, mode: str) -> None:
         self.mode_label.setText(mode.upper())
         self.modeRequested.emit(mode)
+
+    @staticmethod
+    def _loopback_key(info: dict) -> str:
+        name = str(info.get("name", "") or "").casefold()
+        channels = int(info.get("channels", 0) or 0)
+        rate = int(info.get("rate", 0) or 0)
+        return f"loopback:{name}|{channels}|{rate}"
