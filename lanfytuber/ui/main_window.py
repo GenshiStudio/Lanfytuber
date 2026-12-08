@@ -62,6 +62,12 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
         self._select_page(0)
 
+        # Restore only after the full window, footer and audio wiring exist.
+        QTimer.singleShot(
+            0,
+            self.character_page.restore_last_workflow,
+        )
+
     def _build_sidebar(self) -> QFrame:
         frame = QFrame()
         frame.setObjectName("sidebar")
