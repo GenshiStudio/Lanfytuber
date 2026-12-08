@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import uuid
@@ -231,6 +232,66 @@ class CharacterProject:
             encoding="utf-8",
         )
         return target
+
+    @classmethod
+    def file_fingerprint(cls, project_path: str | Path) -> str:
+        """Stable identity used to find a workflow after an external rename."""
+        source = Path(project_path).expanduser()
+
+        try:
+            payload = json.loads(source.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return ""
+
+        if not isinstance(payload, dict) or payload.get("format") != cls.FORMAT:
+            return ""
+
+        version = payload.get("version")
+        identity: dict = {
+            "format": payload.get("format"),
+            "version": version,
+        }
+
+        raw_clips = payload.get("clips")
+        if isinstance(raw_clips, list):
+            clips_identity = []
+            for raw_clip in raw_clips:
+                if not isinstance(raw_clip, dict):
+                    continue
+
+                raw_frames = raw_clip.get("frames", [])
+                frames_identity = []
+                if isinstance(raw_frames, list):
+                    for raw_frame in raw_frames:
+                        if not isinstance(raw_frame, dict):
+                            continue
+                        frames_identity.append(
+                            {
+                                "id": str(raw_frame.get("id") or ""),
+                                "path": str(raw_frame.get("path") or ""),
+                            }
+                        )
+
+                clips_identity.append(
+                    {
+                        "id": str(raw_clip.get("id") or ""),
+                        "frames": frames_identity,
+                    }
+                )
+
+            identity["clips"] = clips_identity
+        else:
+            # Legacy projects do not have stable clip/frame ids. Hash their
+            # image mapping so a pure filename rename is still detectable.
+            identity["images"] = payload.get("images", {})
+
+        canonical = json.dumps(
+            identity,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hashlib.sha256(canonical).hexdigest()
 
     @classmethod
     def load(cls, project_path: str | Path) -> "CharacterProject":
