@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QDragMoveEvent,
     QDropEvent,
     QPainter,
+    QPalette,
     QPen,
 )
 from PySide6.QtWidgets import (
@@ -35,12 +36,14 @@ class ClipOutliner(QTreeWidget):
     frameDurationEdited = Signal(str, int)
     clipRenameRequested = Signal(str, str)
     clipModeRequested = Signal(str, str)
+    clipCyclesEdited = Signal(str, int)
     deleteRequested = Signal()
 
     ROLE_TYPE = Qt.ItemDataRole.UserRole
     ROLE_ID = Qt.ItemDataRole.UserRole + 1
     ROLE_MODE = Qt.ItemDataRole.UserRole + 2
     ROLE_DURATION = Qt.ItemDataRole.UserRole + 3
+    ROLE_CYCLES = Qt.ItemDataRole.UserRole + 4
 
     TYPE_CLIP = "clip"
     TYPE_FRAME = "frame"
@@ -105,12 +108,16 @@ class ClipOutliner(QTreeWidget):
 
         for clip in project.clips:
             mode_label = self.MODE_LABEL.get(clip.mode, "")
+            clip_meta = (
+                f"{clip.cycles}×  {mode_label}" if mode_label else ""
+            )
 
-            clip_item = QTreeWidgetItem([clip.name, mode_label])
+            clip_item = QTreeWidgetItem([clip.name, clip_meta])
             clip_item.setIcon(0, folder_icon)
             clip_item.setData(0, self.ROLE_TYPE, self.TYPE_CLIP)
             clip_item.setData(0, self.ROLE_ID, clip.id)
             clip_item.setData(0, self.ROLE_MODE, clip.mode)
+            clip_item.setData(1, self.ROLE_CYCLES, clip.cycles)
             clip_item.setToolTip(0, clip.name)
             clip_item.setFlags(clip_item.flags() | Qt.ItemFlag.ItemIsEditable)
 
@@ -132,6 +139,7 @@ class ClipOutliner(QTreeWidget):
                 frame_item.setIcon(0, image_icon)
                 frame_item.setData(0, self.ROLE_TYPE, self.TYPE_FRAME)
                 frame_item.setData(0, self.ROLE_ID, frame.id)
+                frame_item.setData(0, self.ROLE_MODE, clip.mode)
                 frame_item.setData(1, self.ROLE_DURATION, frame.duration_ms)
                 frame_item.setToolTip(0, frame.path)
                 frame_item.setToolTip(
@@ -191,6 +199,12 @@ class ClipOutliner(QTreeWidget):
 
         if item_type == self.TYPE_CLIP and column == 0:
             self.editItem(item, 0)
+            return
+
+        if item_type == self.TYPE_CLIP and column == 1:
+            mode = str(item.data(0, self.ROLE_MODE) or "none")
+            if mode != "none":
+                self.editItem(item, 1)
             return
 
         if item_type == self.TYPE_FRAME and column == 1:
@@ -381,6 +395,22 @@ class ClipOutliner(QTreeWidget):
                 self.clipRenameRequested.emit(item_id, name)
             return
 
+        if item_type == self.TYPE_CLIP and column == 1:
+            mode = str(item.data(0, self.ROLE_MODE) or "none")
+            match = re.search(r"\d+", item.text(1))
+            if match and mode != "none":
+                self.clipCyclesEdited.emit(item_id, int(match.group(0)))
+            else:
+                previous = int(item.data(1, self.ROLE_CYCLES) or 1)
+                label = self.MODE_LABEL.get(mode, "")
+                self.blockSignals(True)
+                item.setText(
+                    1,
+                    f"{previous}×  {label}" if label else "",
+                )
+                self.blockSignals(False)
+            return
+
         if item_type == self.TYPE_FRAME and column == 1:
             match = re.search(r"\d+", item.text(1))
             if match:
@@ -484,6 +514,21 @@ class ClipOutliner(QTreeWidget):
         self._drop_highlight_item = None
         self._drop_highlight_kind = ""
         self.viewport().update()
+
+    def drawRow(self, painter, option, index) -> None:
+        if option.state & QStyle.StateFlag.State_Selected:
+            mode = str(index.data(self.ROLE_MODE) or "none")
+            color = {
+                "idle": QColor("#8a3039"),
+                "talk": QColor("#2f7f4d"),
+                "none": QColor("#46505b"),
+            }.get(mode, QColor("#46505b"))
+            option.palette.setBrush(QPalette.ColorRole.Highlight, color)
+            option.palette.setBrush(
+                QPalette.ColorRole.HighlightedText,
+                QColor("#ffffff"),
+            )
+        super().drawRow(painter, option, index)
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
