@@ -6,14 +6,16 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
+    QMenu,
     QMessageBox,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from ..core.character_project import CharacterProject, CharacterProjectError
+from ..core.character_project import CharacterProject, CharacterProjectError, Clip
 from ..runtime.clip_player import ClipPlayer
+from ..runtime.mode_controller import ModeController
 from .widgets.clip_outliner import ClipOutliner
 
 
@@ -32,9 +34,16 @@ class CharacterPage(QWidget):
 
         self.clip_player = ClipPlayer(self)
         self.clip_player.frameChanged.connect(self._player_frame_changed)
+        self.clip_player.clipFinished.connect(self._mode_clip_finished)
+
+        self.mode_controller = ModeController(self)
+        self.mode_controller.clipRequested.connect(self._play_mode_clip)
+        self.mode_controller.modeChanged.connect(self._mode_started)
+        self.mode_controller.stopped.connect(self._mode_stopped)
 
         self._build_ui()
         self._refresh()
+        self._sync_mode_buttons()
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -55,6 +64,43 @@ class CharacterPage(QWidget):
             "Agregar imágenes al clip seleccionado"
         )
 
+        self.idle_mode_button = QToolButton()
+        self.idle_mode_button.setText("●")
+        self.idle_mode_button.setToolTip("Idle — iniciar / pausar")
+        self.idle_mode_button.setProperty("modeControl", "idle")
+        self.idle_mode_button.clicked.connect(
+            lambda: self._toggle_mode("idle")
+        )
+
+        self.talk_mode_button = QToolButton()
+        self.talk_mode_button.setText("●")
+        self.talk_mode_button.setToolTip("Talk — iniciar / pausar")
+        self.talk_mode_button.setProperty("modeControl", "talk")
+        self.talk_mode_button.clicked.connect(
+            lambda: self._toggle_mode("talk")
+        )
+
+        self.mode_menu_button = QToolButton()
+        self.mode_menu_button.setText("▾")
+        self.mode_menu_button.setToolTip("Orden: Secuencial")
+        self.mode_menu_button.setProperty("modeMenu", True)
+        self.mode_menu_button.setPopupMode(
+            QToolButton.ToolButtonPopupMode.InstantPopup
+        )
+
+        mode_menu = QMenu(self.mode_menu_button)
+        self.sequential_action = mode_menu.addAction("Secuencial")
+        self.sequential_action.setCheckable(True)
+        self.random_action = mode_menu.addAction("Random")
+        self.random_action.setCheckable(True)
+        self.sequential_action.triggered.connect(
+            lambda: self._set_selection_mode("sequential")
+        )
+        self.random_action.triggered.connect(
+            lambda: self._set_selection_mode("random")
+        )
+        self.mode_menu_button.setMenu(mode_menu)
+
         self.load_project_button = QToolButton()
         self.load_project_button.setText("Abrir")
         self.load_project_button.setToolTip("Cargar proyecto")
@@ -72,6 +118,13 @@ class CharacterPage(QWidget):
             button.setProperty("outlinerTool", True)
             button.setAutoRaise(True)
 
+        for button in (
+            self.idle_mode_button,
+            self.talk_mode_button,
+            self.mode_menu_button,
+        ):
+            button.setAutoRaise(True)
+
         self.add_clip_button.clicked.connect(self._add_clip)
         self.add_images_button.clicked.connect(self._add_images)
         self.load_project_button.clicked.connect(self._load_project)
@@ -79,6 +132,10 @@ class CharacterPage(QWidget):
 
         toolbar.addWidget(self.add_clip_button)
         toolbar.addWidget(self.add_images_button)
+        toolbar.addSpacing(4)
+        toolbar.addWidget(self.idle_mode_button)
+        toolbar.addWidget(self.talk_mode_button)
+        toolbar.addWidget(self.mode_menu_button)
         toolbar.addStretch(1)
         toolbar.addWidget(self.load_project_button)
         toolbar.addWidget(self.save_project_button)
@@ -100,6 +157,9 @@ class CharacterPage(QWidget):
         )
         self.outliner.clipModeRequested.connect(
             self._clip_mode_changed
+        )
+        self.outliner.clipCyclesEdited.connect(
+            self._clip_cycles_changed
         )
         self.outliner.deleteRequested.connect(
             self._delete_selected
@@ -160,7 +220,7 @@ class CharacterPage(QWidget):
         if not item_id:
             return
 
-        self.clip_player.stop(emit_signal=False)
+        self._stop_mode_playback()
 
         if item_type == ClipOutliner.TYPE_CLIP:
             self.project.remove_clip(item_id)
@@ -178,6 +238,7 @@ class CharacterPage(QWidget):
         )
 
         if item_type == ClipOutliner.TYPE_CLIP:
+            self._stop_mode_playback()
             clip = self.project.clip(item_id)
 
             if clip.frames:
@@ -191,6 +252,7 @@ class CharacterPage(QWidget):
             return
 
         if item_type == ClipOutliner.TYPE_FRAME:
+            self._stop_mode_playback()
             self.clip_player.stop(emit_signal=False)
 
             clip, frame = self.project.frame(item_id)
@@ -203,6 +265,79 @@ class CharacterPage(QWidget):
 
         self.clip_player.stop(emit_signal=False)
         self.previewCleared.emit()
+
+    def _toggle_mode(self, mode: str) -> None:
+        self.clip_player.stop(emit_signal=False)
+
+        started = self.mode_controller.toggle(
+            mode,
+            self.project,
+            self.project.clip_selection,
+        )
+        self._sync_mode_buttons()
+
+        if not started:
+            if not self.project.clips_for_mode(mode):
+                self.statusChanged.emit(
+                    f"●  Sin clips {self._mode_label(mode)}"
+                )
+            else:
+                self.statusChanged.emit("●  Preview pausado")
+
+    def _set_selection_mode(self, selection: str) -> None:
+        try:
+            self.project.set_clip_selection(selection)
+        except CharacterProjectError as exc:
+            QMessageBox.warning(self, "Modo no válido", str(exc))
+            return
+
+        self.mode_controller.set_strategy(selection)
+        self._sync_selection_menu()
+
+    def _play_mode_clip(self, clip: Clip, cycles: int) -> None:
+        self.clip_player.play(clip, loop_limit=cycles)
+        self.statusChanged.emit(
+            f"●  {self._mode_label(clip.mode)} · "
+            f"{clip.name} · {cycles}×"
+        )
+
+    def _mode_clip_finished(self, clip_id: str) -> None:
+        if self.mode_controller.active_mode:
+            self.mode_controller.advance()
+
+    def _mode_started(self, mode: str) -> None:
+        self._sync_mode_buttons()
+
+    def _mode_stopped(self) -> None:
+        self.clip_player.stop(emit_signal=False)
+        self._sync_mode_buttons()
+
+    def _stop_mode_playback(self) -> None:
+        if self.mode_controller.active_mode:
+            self.mode_controller.stop()
+        self._sync_mode_buttons()
+
+    def _sync_mode_buttons(self) -> None:
+        active = self.mode_controller.active_mode
+
+        for button, mode in (
+            (self.idle_mode_button, "idle"),
+            (self.talk_mode_button, "talk"),
+        ):
+            button.setProperty("active", active == mode)
+            button.style().unpolish(button)
+            button.style().polish(button)
+            button.update()
+
+        self._sync_selection_menu()
+
+    def _sync_selection_menu(self) -> None:
+        sequential = self.project.clip_selection == "sequential"
+        self.sequential_action.setChecked(sequential)
+        self.random_action.setChecked(not sequential)
+        self.mode_menu_button.setToolTip(
+            "Orden: Secuencial" if sequential else "Orden: Random"
+        )
 
     def _player_frame_changed(
         self,
@@ -234,6 +369,14 @@ class CharacterPage(QWidget):
         except CharacterProjectError as exc:
             QMessageBox.warning(self, "Modo no válido", str(exc))
             return
+
+        self._refresh(ClipOutliner.TYPE_CLIP, clip_id)
+
+    def _clip_cycles_changed(self, clip_id: str, cycles: int) -> None:
+        try:
+            self.project.set_clip_cycles(clip_id, cycles)
+        except CharacterProjectError as exc:
+            QMessageBox.warning(self, "Ciclos no válidos", str(exc))
 
         self._refresh(ClipOutliner.TYPE_CLIP, clip_id)
 
@@ -316,11 +459,13 @@ class CharacterPage(QWidget):
             )
             return
 
+        self._stop_mode_playback()
         self.clip_player.stop(emit_signal=False)
         self.project = project
         self.current_project_path = str(Path(path).resolve())
         self.previewCleared.emit()
         self._refresh()
+        self._sync_mode_buttons()
 
         missing = self.project.missing_files()
         if missing:
@@ -349,3 +494,11 @@ class CharacterPage(QWidget):
         self.add_images_button.setEnabled(
             bool(self.outliner.selected_clip_id())
         )
+
+    @staticmethod
+    def _mode_label(mode: str) -> str:
+        if mode == "idle":
+            return "Idle"
+        if mode == "talk":
+            return "Talk"
+        return "Sin modo"
