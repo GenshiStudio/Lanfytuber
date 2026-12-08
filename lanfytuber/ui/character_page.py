@@ -26,6 +26,7 @@ class CharacterPage(QWidget):
     previewCleared = Signal()
     statusChanged = Signal(str)
     manualOverrideRequested = Signal()
+    projectLoaded = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -309,7 +310,7 @@ class CharacterPage(QWidget):
 
         self.clip_player.stop(emit_signal=False)
 
-        started = self.mode_controller.toggle(
+        started = self.mode_controller.activate(
             mode,
             self.project,
             self.project.clip_selection,
@@ -503,6 +504,7 @@ class CharacterPage(QWidget):
         self.previewCleared.emit()
         self._refresh()
         self._sync_mode_buttons()
+        self.projectLoaded.emit()
 
         missing = self.project.missing_files()
         if missing:
