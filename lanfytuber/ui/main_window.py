@@ -87,7 +87,7 @@ class MainWindow(QMainWindow):
         self.nav_group.idClicked.connect(self._select_page)
         layout.addStretch(1)
 
-        version = QLabel("v0.2 · clip outliner")
+        version = QLabel("v0.3 · clip player")
         version.setObjectName("muted")
         layout.addWidget(version)
 
@@ -150,7 +150,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(canvas, 1)
 
         hint = QLabel(
-            "Selecciona un clip o una imagen del outliner para verla aquí."
+            "Selecciona un clip para reproducirlo en loop; selecciona una imagen para pausar el preview."
         )
         hint.setObjectName("muted")
         hint.setWordWrap(True)
