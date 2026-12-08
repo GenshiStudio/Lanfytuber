@@ -19,7 +19,7 @@ class ModeController(QObject):
         self.active_mode = ""
         self.strategy = "sequential"
         self._project: CharacterProject | None = None
-        self._sequence_index = {"idle": -1, "talk": -1}
+        self._last_clip_id = {"idle": "", "talk": ""}
         self._current_clip_id = ""
 
     def toggle(
@@ -93,17 +93,34 @@ class ModeController(QObject):
         return self._project.clips_for_mode(self.active_mode)
 
     def _choose_clip(self, pool: list[Clip]) -> Clip:
+        last_id = self._last_clip_id.get(self.active_mode, "")
+
         if self.strategy == "random":
             if len(pool) == 1:
-                return pool[0]
+                clip = pool[0]
+            else:
+                choices = [
+                    clip for clip in pool
+                    if clip.id != last_id
+                ]
+                clip = random.choice(choices or pool)
 
-            choices = [
-                clip for clip in pool
-                if clip.id != self._current_clip_id
-            ]
-            return random.choice(choices or pool)
+            self._last_clip_id[self.active_mode] = clip.id
+            return clip
 
-        current_index = self._sequence_index.get(self.active_mode, -1)
-        next_index = (current_index + 1) % len(pool)
-        self._sequence_index[self.active_mode] = next_index
-        return pool[next_index]
+        # Sequential order always follows CharacterProject.clips, which is
+        # the same root order shown by the outliner. Track by clip id rather
+        # than by stale numeric index so drag-reordering applies immediately.
+        index_by_id = {
+            clip.id: index
+            for index, clip in enumerate(pool)
+        }
+
+        if last_id in index_by_id:
+            next_index = (index_by_id[last_id] + 1) % len(pool)
+        else:
+            next_index = 0
+
+        clip = pool[next_index]
+        self._last_clip_id[self.active_mode] = clip.id
+        return clip
