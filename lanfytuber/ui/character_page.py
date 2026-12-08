@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QSettings, Signal
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
@@ -33,6 +33,7 @@ class CharacterPage(QWidget):
 
         self.project = CharacterProject()
         self.current_project_path = ""
+        self._settings = QSettings()
 
         self.clip_player = ClipPlayer(self)
         self.clip_player.frameChanged.connect(self._player_frame_changed)
@@ -59,10 +60,6 @@ class CharacterPage(QWidget):
         self.add_clip_button = QToolButton()
         self.add_clip_button.setText("+ Clip")
         self.add_clip_button.setToolTip("Crear clip")
-
-        self.expand_all_button = QToolButton()
-        self.expand_all_button.setText("▾")
-        self.expand_all_button.setToolTip("Plegar todos los clips")
 
         self.add_images_button = QToolButton()
         self.add_images_button.setText("+ Img")
@@ -117,7 +114,6 @@ class CharacterPage(QWidget):
 
         for button in (
             self.add_clip_button,
-            self.expand_all_button,
             self.add_images_button,
             self.load_project_button,
             self.save_project_button,
@@ -133,13 +129,11 @@ class CharacterPage(QWidget):
             button.setAutoRaise(True)
 
         self.add_clip_button.clicked.connect(self._add_clip)
-        self.expand_all_button.clicked.connect(self._toggle_all_clips)
         self.add_images_button.clicked.connect(self._add_images)
         self.load_project_button.clicked.connect(self._load_project)
         self.save_project_button.clicked.connect(self._save_project)
 
         toolbar.addWidget(self.add_clip_button)
-        toolbar.addWidget(self.expand_all_button)
         toolbar.addWidget(self.add_images_button)
         toolbar.addSpacing(4)
         toolbar.addWidget(self.idle_mode_button)
@@ -161,9 +155,6 @@ class CharacterPage(QWidget):
         self.outliner.clipMoveRequested.connect(
             self._clip_move_requested
         )
-        self.outliner.expansionStateChanged.connect(
-            self._sync_expand_button
-        )
         self.outliner.frameDurationEdited.connect(
             self._duration_changed
         )
@@ -184,18 +175,6 @@ class CharacterPage(QWidget):
         )
 
         layout.addWidget(self.outliner, 1)
-
-    def _toggle_all_clips(self) -> None:
-        expanded = self.outliner.toggle_all_clips_expanded()
-        self._sync_expand_button(expanded)
-
-    def _sync_expand_button(self, all_expanded: bool) -> None:
-        if all_expanded:
-            self.expand_all_button.setText("▾")
-            self.expand_all_button.setToolTip("Plegar todos los clips")
-        else:
-            self.expand_all_button.setText("▸")
-            self.expand_all_button.setToolTip("Desplegar todos los clips")
 
     def _add_clip(self) -> None:
         clip = self.project.add_clip()
@@ -510,6 +489,7 @@ class CharacterPage(QWidget):
             return
 
         self.current_project_path = str(saved)
+        self._remember_workflow(saved)
         self.statusChanged.emit(f"●  Guardado · {saved.name}")
 
     def _load_project(self) -> None:
@@ -527,27 +507,73 @@ class CharacterPage(QWidget):
         if not path:
             return
 
+        self._open_project_path(Path(path), silent=False)
+
+    def restore_last_workflow(self) -> None:
+        """Restore the last workflow, including a Windows filename rename."""
+        raw_path = str(
+            self._settings.value("workflow/last_path", "") or ""
+        )
+        fingerprint = str(
+            self._settings.value("workflow/last_fingerprint", "") or ""
+        )
+
+        if not raw_path:
+            return
+
+        remembered = Path(raw_path)
+
+        if remembered.is_file():
+            if self._open_project_path(remembered, silent=True):
+                return
+
+            # Existing but unreadable/corrupt: fail cleanly.
+            self._forget_workflow()
+            return
+
+        renamed = self._find_renamed_workflow(
+            remembered.parent,
+            fingerprint,
+        )
+        if renamed is not None:
+            if self._open_project_path(renamed, silent=True):
+                self.statusChanged.emit(
+                    f"●  Restaurado · {renamed.name}"
+                )
+                return
+
+        self._forget_workflow()
+
+    def _open_project_path(
+        self,
+        path: Path,
+        *,
+        silent: bool,
+    ) -> bool:
         try:
             project = CharacterProject.load(path)
         except CharacterProjectError as exc:
-            QMessageBox.critical(
-                self,
-                "Proyecto no válido",
-                str(exc),
-            )
-            return
+            if not silent:
+                QMessageBox.critical(
+                    self,
+                    "Proyecto no válido",
+                    str(exc),
+                )
+            return False
 
         self._stop_mode_playback()
         self.clip_player.stop(emit_signal=False)
         self.project = project
-        self.current_project_path = str(Path(path).resolve())
+        resolved = Path(path).expanduser().resolve()
+        self.current_project_path = str(resolved)
         self.previewCleared.emit()
         self._refresh()
         self._sync_mode_buttons()
+        self._remember_workflow(resolved)
         self.projectLoaded.emit()
 
         missing = self.project.missing_files()
-        if missing:
+        if missing and not silent:
             QMessageBox.warning(
                 self,
                 "Faltan imágenes",
@@ -555,7 +581,52 @@ class CharacterPage(QWidget):
                 + "\n".join(missing),
             )
 
-        self.statusChanged.emit(f"●  Cargado · {Path(path).name}")
+        self.statusChanged.emit(f"●  Cargado · {resolved.name}")
+        return True
+
+    def _remember_workflow(self, path: Path) -> None:
+        resolved = Path(path).expanduser().resolve()
+        fingerprint = CharacterProject.file_fingerprint(resolved)
+
+        if not fingerprint:
+            return
+
+        self._settings.setValue(
+            "workflow/last_path",
+            str(resolved),
+        )
+        self._settings.setValue(
+            "workflow/last_fingerprint",
+            fingerprint,
+        )
+        self._settings.sync()
+
+    def _forget_workflow(self) -> None:
+        self._settings.remove("workflow/last_path")
+        self._settings.remove("workflow/last_fingerprint")
+        self._settings.sync()
+
+    def _find_renamed_workflow(
+        self,
+        directory: Path,
+        fingerprint: str,
+    ) -> Path | None:
+        if not fingerprint or not directory.is_dir():
+            return None
+
+        try:
+            candidates = sorted(
+                directory.glob("*.json"),
+                key=lambda path: path.name.casefold(),
+            )
+        except OSError:
+            return None
+
+        for candidate in candidates:
+            if CharacterProject.file_fingerprint(candidate) == fingerprint:
+                return candidate.resolve()
+
+        return None
 
     def _refresh(
         self,
